@@ -169,12 +169,13 @@ async function pasteKey(after){
 }
 function settingsSheet(){
  const mask=k=>k.slice(0,5)+'…'+k.slice(-4);
- const cards=['puter','gemini','groq','openrouter'].map(id=>{
+ const cards=PROVS.map(id=>{
   const p=R.PROV[id],ks=id==='puter'?[]:R.Keys.list(id),has=id==='puter'?R.puterOK():ks.length>0;
   const state=has?(id==='puter'?'zalogowany':ks.length>1?ks.length+' klucze':'klucz zapisany'):(R.DEMO&&id!=='puter'?'tryb pokazowy':(id==='puter'?'niezalogowany':'brak klucza'));
   const link=h('a',{class:'btn lnk',href:p.link,target:'_blank',rel:'noopener',text:'1. Otwórz stronę'});
   return h('div',{class:'prov'},h('h3',{},h('span',{text:p.name}),h('small',{class:has?'ok':'',text:state})),
    h('p',{text:p.hint}),
+   p.steps&&!has?h('ol',{class:'steps'},...p.steps.map(t=>h('li',{text:t}))):null,
    ...ks.map((k,i)=>h('div',{class:'krow'},h('small',{text:(i?'Klucz '+(i+1):'Klucz główny')+': '+mask(k)}),h('button',{type:'button',class:'btn sm d',text:'Usuń',on:{click:()=>{R.Keys.remove(id,i);settingsSheet();renderMain()}}}))),
    id==='puter'?h('div',{class:'row'},h('button',{type:'button',class:'btn',text:has?'Wyloguj z Puter':'Zaloguj do Puter',on:{click:async()=>{try{if(R.puterOK())await puter.auth.signOut();else{await puter.auth.signIn();await pullCloud()}}catch(e){toast('Logowanie przerwane.')}settingsSheet();renderMain()}}})):
    h('div',{class:'row'},link,ks.length<3?h('button',{type:'button',class:'btn p',text:has?'Dodaj kolejny klucz (to samo konto)':'2. Wklej klucz',on:{click:()=>pasteKey()}}):null));
@@ -189,6 +190,7 @@ function settingsSheet(){
   h('div',{class:'row'},h('button',{type:'button',class:'btn',text:'Kopia danych',on:{click:()=>{const all={projects:S.projects,data:Object.fromEntries(S.projects.map(p=>[p.id,D(p.id)]))};saveFile('6on1-kopia-'+new Date().toLocaleDateString('sv')+'.json',JSON.stringify(all,null,1),'application/json')}}}),
    h('button',{type:'button',class:'btn',text:'Zamknij',on:{click:closeSheet}})));
 }
+const PROVS=['puter','gemini','groq','openrouter','mistral','huggingface'];
 const TIER={cheap:'tani',strong:'mocny'};
 const KIND={team:'Plan zespołu (PM)',agent:'Pojedynczy agent',helper:'Pomocnicy',approval:'Zatwierdzanie',stage:'Etapy'};
 const kindLabel=k=>{const c=/\+cascade$/.test(k);k=k.replace(/\+cascade$/,'');const[a,b]=k.split(':');return(KIND[a]||a)+(b?' · '+b:'')+(c?' (kaskada: mocny poprawia)':'')};
@@ -211,7 +213,7 @@ function keySheet(p,after){
  const pr=R.PROV[p],fin=()=>{closeSheet();if(after)after()};
  const inp=h('input',{id:'keyIn',type:'password',autocomplete:'off',placeholder:'Wklej tutaj klucz'});
  inp.addEventListener('input',()=>{if(R.Keys.detect(inp.value)){const v=inp.value;inp.value='';addKeyText(v,fin)}});
- sheet(h('h2',{text:'Dostęp: '+pr.name}),h('p',{class:'note',text:'Model jest już dodany. Zacznie działać po podłączeniu dostawcy. '+pr.hint}),
+ sheet(h('h2',{text:'Dostęp: '+pr.name}),h('p',{class:'note',text:'Model jest już dodany. Zacznie działać po podłączeniu dostawcy. '+pr.hint}),pr.steps?h('ol',{class:'steps'},...pr.steps.map(t=>h('li',{text:t}))):null,
   p==='puter'?h('div',{class:'row'},h('button',{type:'button',class:'btn p',text:'Zaloguj do Puter',on:{click:async()=>{try{await puter.auth.signIn();await pullCloud();fin()}catch(e){toast('Logowanie przerwane.')}}}})):
   h('div',{},h('div',{class:'row'},h('a',{class:'btn lnk',href:pr.link,target:'_blank',rel:'noopener',text:'1. Otwórz stronę'}),h('button',{type:'button',class:'btn p',text:'2. Wklej klucz',on:{click:()=>pasteKey(fin)}})),h('div',{style:'height:10px'}),inp),
   h('div',{class:'row',style:'margin-top:12px'},h('button',{type:'button',class:'btn',text:'Później',on:{click:closeSheet}})));
@@ -224,12 +226,12 @@ function pickSheet(mode,mm){
   if(!R.Keys.has(n))keySheet(n.provider,()=>renderMain());
  };
  const avail=R.CATALOG.filter(c=>!R.inUse(c.provider,c.model));
- const groups=['puter','gemini','groq','openrouter'].map(p=>{
+ const groups=PROVS.map(p=>{
   const it=avail.filter(c=>c.provider===p);if(!it.length)return null;
   return h('div',{class:'pool'},h('h4',{text:R.PROV[p].name+(R.Keys.has({provider:p})?'':' · brak klucza')}),
    ...it.map(c=>h('button',{type:'button',class:'mrow',on:{click:()=>use(c)}},h('div',{class:'row2'},h('b',{text:c.name}),h('span',{class:'badge',text:TIER[c.tier]}),h('span',{class:'badge '+planCls(c),text:R.planLabel(c)})),h('small',{text:c.model}),h('small',{class:'lim',text:'Limity: '+R.limitText(c)+' (nieweryfikowane)'}))));
  }).filter(Boolean);
- const cp=h('select',{id:'cProv'},...['gemini','groq','openrouter','puter'].map(p=>h('option',{value:p,text:R.PROV[p].name})));
+ const cp=h('select',{id:'cProv'},...PROVS.slice(1).concat('puter').map(p=>h('option',{value:p,text:R.PROV[p].name})));
  sheet(h('h2',{text:mode==='replace'?'Wymień: '+mm.name:'Włącz nowy model'}),
   h('p',{class:'note',text:(mode==='replace'?'Nowy model zajmie to samo miejsce w '+teamName+' (rodzaj i priorytet bez zmian), a jego licznik zacznie od zera. ':'Model trafi do tej samej puli: '+teamName+'. ')+'Pokazuję tylko modele, których nie ma jeszcze w żadnym zespole.'}),
   ...groups,

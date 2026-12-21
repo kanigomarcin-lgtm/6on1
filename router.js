@@ -14,7 +14,11 @@ const PROV={
  puter:{name:'Puter (Claude)',key:false,link:'https://puter.com',hint:'Zaloguj się do darmowego konta Puter.'},
  gemini:{name:'Gemini',key:true,link:'https://aistudio.google.com/apikey',hint:'Klucz zaczyna się od AIza…'},
  groq:{name:'Groq',key:true,link:'https://console.groq.com/keys',hint:'Klucz zaczyna się od gsk_…'},
- openrouter:{name:'OpenRouter',key:true,link:'https://openrouter.ai/keys',hint:'Klucz zaczyna się od sk-or-…'}
+ openrouter:{name:'OpenRouter',key:true,link:'https://openrouter.ai/keys',hint:'Klucz zaczyna się od sk-or-…'},
+ mistral:{name:'Mistral',key:true,link:'https://console.mistral.ai/api-keys',hint:'Klucz to 32 litery i cyfry, bez przedrostka.',
+  steps:['Załóż konto na console.mistral.ai i wybierz darmowy plan „Experiment” (może wymagać potwierdzenia numeru telefonu).','Wejdź w „API keys” i kliknij „Create new key”.','Skopiuj klucz i wklej tutaj.']},
+ huggingface:{name:'Hugging Face',key:true,link:'https://huggingface.co/settings/tokens/new?ownUserPermissions=inference.serverless.write&tokenType=fineGrained',hint:'Token zaczyna się od hf_… Darmowe konto ma tylko ok. 0,10 USD kredytu na miesiąc.',
+  steps:['Załóż darmowe konto na huggingface.co.','Otwórz „Settings › Tokens”, utwórz token typu fine-grained z uprawnieniem „Make calls to Inference Providers”.','Skopiuj token (hf_…) i wklej tutaj. Po wyczerpaniu kredytu dostawca zwraca błąd 402, a aplikacja zrobi przerwę.']}
 };
 // Limity: dolne wartości z publicznych zestawień (OpenRouter 2026-06/09, dokumentacja dostawców). Gemini i Groq różnią się per model,
 // dlatego oznaczone verified:false – popraw w zakładce Modele › Edytuj, gdy sprawdzisz swoje limity w panelu dostawcy.
@@ -24,11 +28,14 @@ const DEFAULT_MODELS=[
  {id:'gemini-lite',provider:'gemini',name:'Gemini Flash-Lite',model:'gemini-3.5-flash-lite',pool:'backup',tier:'cheap',priority:3,limits:L(5,20,null,null),reset:'pt',verified:false},
  {id:'groq-gpt-oss-120b',provider:'groq',name:'Groq GPT-OSS 120B',model:'openai/gpt-oss-120b',pool:'backup',tier:'cheap',priority:4,limits:L(30,1000,null,null),reset:'utc',verified:false},
  {id:'groq-gpt-oss-20b',provider:'groq',name:'Groq GPT-OSS 20B',model:'openai/gpt-oss-20b',pool:'backup',tier:'cheap',priority:5,limits:L(30,1000,null,null),reset:'utc',verified:false},
- {id:'or-free',provider:'openrouter',name:'OpenRouter Free',model:'openrouter/free',pool:'backup',tier:'cheap',priority:6,limits:L(20,50,null,null),reset:'utc',verified:true}
+ {id:'or-free',provider:'openrouter',name:'OpenRouter Free',model:'openrouter/free',pool:'backup',tier:'cheap',priority:6,limits:L(20,50,null,null),reset:'utc',verified:true},
+ {id:'mistral-small',provider:'mistral',name:'Mistral Small',model:'mistral-small-latest',pool:'backup',tier:'cheap',priority:7,limits:L(60,null,500000,null),reset:'utc',verified:true},
+ {id:'mistral-large',provider:'mistral',name:'Mistral Large',model:'mistral-large-latest',pool:'main',tier:'strong',priority:8,limits:L(60,null,500000,null),reset:'utc',verified:true},
+ {id:'hf-llama-8b',provider:'huggingface',name:'HF Llama 3.1 8B',model:'meta-llama/Llama-3.1-8B-Instruct',pool:'backup',tier:'cheap',priority:9,limits:L(null,null,null,null),reset:'utc',verified:false}
 ];
 const ALLSK=['kod','tekst','ux','research'];
-const SK={'puter-claude':ALLSK,'gemini-flash':['tekst','research','ux'],'gemini-lite':['tekst','research'],'groq-gpt-oss-120b':['kod','research'],'groq-gpt-oss-20b':['kod'],'or-free':['tekst']};
-const DEMO_LIMITS={'puter-claude':L(null,3,null,null),'gemini-flash':L(null,5,null,null),'gemini-lite':L(null,6,null,null),'groq-gpt-oss-120b':L(null,6,null,null),'groq-gpt-oss-20b':L(null,6,null,null),'or-free':L(null,4,null,null)};
+const SK={'puter-claude':ALLSK,'gemini-flash':['tekst','research','ux'],'gemini-lite':['tekst','research'],'groq-gpt-oss-120b':['kod','research'],'groq-gpt-oss-20b':['kod'],'or-free':['tekst'],'mistral-small':['tekst','research','kod'],'mistral-large':ALLSK,'hf-llama-8b':['tekst']};
+const DEMO_LIMITS={'puter-claude':L(null,3,null,null),'gemini-flash':L(null,5,null,null),'gemini-lite':L(null,6,null,null),'groq-gpt-oss-120b':L(null,6,null,null),'groq-gpt-oss-20b':L(null,6,null,null),'or-free':L(null,4,null,null),'mistral-small':L(null,6,null,null),'mistral-large':L(null,3,null,null),'hf-llama-8b':L(null,4,null,null)};
 const CFG=(()=>{
  const o=get('cfg2',{});
  const old=get('cfg',{});
@@ -47,7 +54,7 @@ const saveCfg=()=>{if(!DEMO)set('cfg2',CFG)};
 const models=pool=>CFG.models.filter(m=>!pool||m.pool===pool).sort((a,b)=>(a.priority||0)-(b.priority||0));
 
 /* ---------- plan (free / płatny) i opis limitów ---------- */
-const PLAN_DEFAULT={puter:'free',gemini:'free',groq:'free',openrouter:'unknown'};
+const PLAN_DEFAULT={puter:'free',gemini:'free',groq:'free',openrouter:'unknown',mistral:'free',huggingface:'free'};
 function planOf(m){
  if(m.plan&&m.plan!=='auto')return m.plan;
  if(m.provider==='openrouter')return /:free$|^openrouter\/free$/.test(m.model)?'free':'unknown';
@@ -55,7 +62,7 @@ function planOf(m){
 }
 function planLabel(m){
  const p=planOf(m);
- if(p==='free')return m.provider==='puter'?'darmowy (limit konta Puter)':'darmowy';
+ if(p==='free')return m.provider==='puter'?'darmowy (limit konta Puter)':m.provider==='mistral'?'darmowy (plan Experiment)':m.provider==='huggingface'?'darmowy, bardzo mały (ok. 0,10 USD/mies.)':'darmowy';
  return p==='paid'?'płatny':'plan do sprawdzenia';
 }
 function limitText(m){
@@ -64,6 +71,8 @@ function limitText(m){
  if(l.rpd!=null)out.push(f(l.rpd)+' zapyt./dzień');
  if(l.tpm!=null)out.push(f(l.tpm)+' tok./min');
  if(l.tpd!=null)out.push(f(l.tpd)+' tok./dzień');
+ if(!out.length&&m.provider==='huggingface')return 'kredyt ok. 0,10 USD/mies. (po wyczerpaniu błąd 402)';
+ if(m.provider==='mistral'&&out.length)out.push('1 mld tok./mies.');
  return out.length?out.join(' · '):'brak danych o limitach';
 }
 
@@ -75,6 +84,8 @@ const CATALOG=[
  C('gemini','Gemini 3.6 Flash','gemini-3.6-flash','cheap',L(5,20,null,null),'pt'),C('gemini','Gemini 3.5 Flash-Lite','gemini-3.5-flash-lite','cheap',L(5,20,null,null),'pt'),
  C('groq','Groq GPT-OSS 120B','openai/gpt-oss-120b','cheap',L(30,1000,null,null)),C('groq','Groq GPT-OSS 20B','openai/gpt-oss-20b','cheap',L(30,1000,null,null)),
  C('groq','Groq Llama 3.3 70B','llama-3.3-70b-versatile','cheap',L(30,1000,null,null)),
+ C('mistral','Mistral Small','mistral-small-latest','cheap',L(60,null,500000,null)),C('mistral','Mistral Large','mistral-large-latest','strong',L(60,null,500000,null)),C('mistral','Mistral Nemo','open-mistral-nemo','cheap',L(60,null,500000,null)),
+ C('huggingface','HF Llama 3.1 8B','meta-llama/Llama-3.1-8B-Instruct','cheap'),C('huggingface','HF GPT-OSS 20B','openai/gpt-oss-20b','cheap'),C('huggingface','HF Qwen 2.5 7B','Qwen/Qwen2.5-7B-Instruct','cheap'),
  C('openrouter','OpenRouter Free (router)','openrouter/free','cheap',L(20,50,null,null)),C('openrouter','OpenRouter GPT-OSS 120B (free)','openai/gpt-oss-120b:free','cheap',L(20,50,null,null)),
  C('openrouter','OpenRouter Llama 3.3 70B (free)','meta-llama/llama-3.3-70b-instruct:free','cheap',L(20,50,null,null))
 ];
@@ -186,7 +197,7 @@ const Strategy={
 const STRATEGY_NAMES={'max-limit-first':'Największy pozostały limit','fill-then-next':'Wyczerp jeden, potem następny','round-robin':'Po kolei (round-robin)','weighted':'Wagi (rozkładanie ruchu)','manual':'Ręczny wybór'};
 
 /* ---------- Keys (półautomat) ---------- */
-const PAT=[{p:'openrouter',re:/^sk-or-[A-Za-z0-9_\-]{20,}$/},{p:'groq',re:/^gsk_[A-Za-z0-9]{20,}$/},{p:'gemini',re:/^AIza[0-9A-Za-z_\-]{30,}$/}];
+const PAT=[{p:'openrouter',re:/^sk-or-[A-Za-z0-9_\-]{20,}$/},{p:'groq',re:/^gsk_[A-Za-z0-9]{20,}$/},{p:'gemini',re:/^AIza[0-9A-Za-z_\-]{30,}$/},{p:'huggingface',re:/^hf_[A-Za-z0-9]{20,}$/},{p:'mistral',re:/^[A-Za-z0-9]{32}$/}];
 const keyIdx={};
 const Keys={
  detect(text){const t=String(text||'').trim().replace(/^["'`]+|["'`]+$/g,'');for(const x of PAT)if(x.re.test(t))return{provider:x.p,key:t};return null},
@@ -200,8 +211,10 @@ const Keys={
   if(DEMO){await sleep(500);return true}
   const spec={gemini:['https://generativelanguage.googleapis.com/v1beta/models?pageSize=1',{'x-goog-api-key':key}],
    groq:['https://api.groq.com/openai/v1/models',{Authorization:'Bearer '+key}],
-   openrouter:['https://openrouter.ai/api/v1/key',{Authorization:'Bearer '+key}]}[p];
-  const r=await fetch(spec[0],{headers:spec[1]});
+   openrouter:['https://openrouter.ai/api/v1/key',{Authorization:'Bearer '+key}],
+   mistral:['https://api.mistral.ai/v1/models',{Authorization:'Bearer '+key}],
+   huggingface:['https://huggingface.co/api/whoami-v2',{Authorization:'Bearer '+key}]}[p];
+  let r;try{r=await fetch(spec[0],{headers:spec[1]})}catch(e){if((p==='mistral'||p==='huggingface')&&e instanceof TypeError)return true;throw e} // brak CORS: klucz sprawdzi się przy pierwszym użyciu
   if(r.ok)return true;
   if(r.status===400||r.status===401||r.status===403)return false;
   throw new Error('Dostawca odpowiedział HTTP '+r.status);
@@ -246,6 +259,8 @@ const Providers={
   }
   if(m.provider==='groq')return oa('https://api.groq.com/openai/v1/chat/completions',m,prompt,signal,true);
   if(m.provider==='openrouter')return oa('https://openrouter.ai/api/v1/chat/completions',m,prompt,signal,false);
+  if(m.provider==='mistral')return oa('https://api.mistral.ai/v1/chat/completions',m,prompt,signal,true);
+  if(m.provider==='huggingface')return oa('https://router.huggingface.co/v1/chat/completions',m,prompt,signal,false);
   throw E(0,'nieznany dostawca');
  }
 };
@@ -297,8 +312,8 @@ async function route(pool,prompt,opt={}){
     Keys.rotate(m.provider);Notifier.emit('rotate',{model:m});continue; // ten sam model, drugi klucz z tego samego konta
    }
    tried.add(m.id);
-   if(e.status===429||/quota|exhaust|rate.?limit|insufficient|credit/i.test(txt)){
-    const s=e.retryAfter||60;Cool.set(m.id,s*1000);Notifier.emit('cooldown',{model:m,seconds:s});
+   if(e.status===429||e.status===402||/quota|exhaust|rate.?limit|insufficient|credit/i.test(txt)){
+    const s=e.retryAfter||(e.status===402?21600:60);Cool.set(m.id,s*1000);Notifier.emit('cooldown',{model:m,seconds:s});
    }else{
     Limiter.release(res);const bad=e.status===401||e.status===403;
     Cool.set(m.id,bad?36e5:3e4);Notifier.emit('error',{model:m,text:txt.slice(0,100),bad});
