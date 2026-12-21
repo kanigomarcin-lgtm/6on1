@@ -323,12 +323,21 @@ $('composer').addEventListener('submit',e=>{e.preventDefault();
  if(S.busy){S.ctrl&&S.ctrl.abort();return}
  const t=$('msg').value.trim();if(!t)return;
  if(!availableProviders().length){settingsSheet();return toast('Najpierw podłącz model.')}
- $('msg').value='';lsSet('draft','');grow();run(t,$('target').value)});
-const grow=()=>{const m=$('msg');m.style.height='auto';m.style.height=Math.min(m.scrollHeight,160)+'px'};
+ const kf=document.body.classList.contains('focus');$('msg').value='';lsSet('draft','');grow();run(t,$('target').value);if(kf)$('msg').focus()});
+const grow=()=>{const m=$('msg');m.style.height='auto';m.style.height=Math.min(m.scrollHeight,document.body.classList.contains('focus')?innerHeight*.45:160)+'px'};
 $('msg').value=lsGet('draft','');
 $('msg').addEventListener('input',()=>{grow();lsSet('draft',$('msg').value)});
 $('msg').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!matchMedia('(pointer:coarse)').matches){e.preventDefault();$('composer').requestSubmit()}});
 document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',()=>{S.tab=b.dataset.t;renderMain()}));
+
+/* ---------- tryb pisania: czat na cały ekran, pole nad klawiaturą ---------- */
+const vv=window.visualViewport;
+const fitVV=()=>{if(vv)document.documentElement.style.setProperty('--vh',vv.height+'px');if(document.body.classList.contains('focus')){const m=$('main');m.scrollTop=m.scrollHeight}};
+if(vv){vv.addEventListener('resize',fitVV);vv.addEventListener('scroll',()=>window.scrollTo(0,0));fitVV()}
+const setFocus=on=>{if(document.body.classList.contains('focus')===on)return;document.body.classList.toggle('focus',on);const m=$('main');m.scrollTop=m.scrollHeight;grow()};
+$('msg').addEventListener('focus',()=>{if(S.tab==='chat')setFocus(true)});
+$('composer').addEventListener('focusout',()=>setTimeout(()=>{if(!$('composer').contains(document.activeElement))setFocus(false)},150));
+$('fold').addEventListener('click',()=>{$('msg').blur();setFocus(false)});
 $('proj').addEventListener('click',projSheet);
 $('gear').addEventListener('click',settingsSheet);
 if(!S.projects.find(p=>p.id===S.cur))S.cur=S.projects[0].id;
