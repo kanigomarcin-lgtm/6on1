@@ -136,6 +136,22 @@ body.focus #composer select{flex:1;max-width:none}
 body.focus #composer #send{flex:1}
 #fold{display:none}
 body.focus #fold{display:block;background:var(--panel2);border:1px solid var(--line);border-radius:12px;min-height:46px;padding:0 14px;flex:1}
+nav button{padding:0 2px;font-size:14px}
+nav em{margin-left:3px}
+#demo{background:#2a1a16;border-bottom:1px solid #4a2a22;color:#ffc9b8;font-size:13px;padding:6px 16px}
+.pool{margin-bottom:18px}.pool h3{font:700 16px Sora,sans-serif;margin:0 0 4px}.pool h4{font:600 13px Inter,sans-serif;color:var(--mute);margin:12px 0 6px}
+.note{color:var(--mute);font-size:13.5px;margin:0 0 8px}
+.pool select{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:12px;min-height:46px;padding:0 10px;font-size:16px;margin-bottom:8px}
+.chk{display:flex;gap:8px;align-items:flex-start;font-size:14px;margin:6px 0}
+.mrow{display:block;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;width:100%;text-align:left}
+.mrow small,.trow small{color:var(--mute);font-size:12.5px}
+.row2{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between}
+.mrow .row2{justify-content:flex-start}
+.badge{font-size:11.5px;border:1px solid var(--line);border-radius:6px;padding:1px 6px;color:var(--mute)}
+.bar{height:6px;background:var(--line);border-radius:4px;margin:6px 0 3px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+.trow{margin-bottom:6px;font-size:14px}
+.stagebar{display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--panel);border:1px solid var(--acc);border-radius:12px;padding:10px 12px;margin:4px 0 12px}
+a.lnk{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 </style>
 </head>
 <body>
@@ -145,11 +161,13 @@ body.focus #fold{display:block;background:var(--panel2);border:1px solid var(--l
   <button id="proj" aria-label="Wybierz projekt"><i>Projekt</i><span id="pname">Alfi</span></button>
   <button id="gear" aria-label="Ustawienia">⚙</button>
  </header>
+ <div id="demo" hidden>TRYB POKAZOWY: odpowiedzi modeli są udawane, a limity zaniżone, żeby było widać przełączanie. Nic nie jest wysyłane do dostawców.</div>
  <div id="team" aria-label="Agenci"></div>
  <nav role="tablist">
   <button role="tab" data-t="chat" aria-selected="true">Czat</button>
   <button role="tab" data-t="kanban" aria-selected="false">Kanban<em id="cntT">0</em></button>
   <button role="tab" data-t="arts" aria-selected="false">Artefakty<em id="cntA">0</em></button>
+  <button role="tab" data-t="models" aria-selected="false">Modele</button>
  </nav>
  <div id="status"></div>
  <main id="main"></main>
@@ -163,6 +181,7 @@ body.focus #fold{display:block;background:var(--panel2);border:1px solid var(--l
 <div id="sheet"><div class="in" id="sheetIn"></div></div>
 <div id="toast"></div>
 <script src="https://js.puter.com/v2/"></script>
+<script src="router.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
