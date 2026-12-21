@@ -198,7 +198,7 @@ const E=(status,msg)=>Object.assign(new Error(msg),{status,msg});
 function availableProviders(){return CFG.order.filter(id=>id==='puter'?puterOK():!!CFG.keys[id])}
 async function oaCompat(url,id,prompt,signal,json){
  const r=await fetch(url,{method:'POST',signal,headers:{'Content-Type':'application/json','Authorization':'Bearer '+CFG.keys[id]},
-  body:JSON.stringify({model:CFG.models[id]||PROV[id].model,messages:[{role:'user',content:prompt}],...(json?{response_format:{type:'json_object'}}:{})})});
+  body:JSON.stringify({model:CFG.models[id]||PROV[id].model,messages:[{role:'user',content:json&&!/json/i.test(prompt)?prompt+'\nOdpowiedz w formacie JSON.':prompt}],...(json?{response_format:{type:'json_object'}}:{})})});
  if(!r.ok)throw E(r.status,'HTTP '+r.status+' '+(await r.text()).slice(0,160));
  const j=await r.json();return j.choices?.[0]?.message?.content||'';
 }
