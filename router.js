@@ -26,21 +26,78 @@ const DEFAULT_MODELS=[
  {id:'groq-gpt-oss-20b',provider:'groq',name:'Groq GPT-OSS 20B',model:'openai/gpt-oss-20b',pool:'backup',tier:'cheap',priority:5,limits:L(30,1000,null,null),reset:'utc',verified:false},
  {id:'or-free',provider:'openrouter',name:'OpenRouter Free',model:'openrouter/free',pool:'backup',tier:'cheap',priority:6,limits:L(20,50,null,null),reset:'utc',verified:true}
 ];
+const ALLSK=['kod','tekst','ux','research'];
+const SK={'puter-claude':ALLSK,'gemini-flash':['tekst','research','ux'],'gemini-lite':['tekst','research'],'groq-gpt-oss-120b':['kod','research'],'groq-gpt-oss-20b':['kod'],'or-free':['tekst']};
 const DEMO_LIMITS={'puter-claude':L(null,3,null,null),'gemini-flash':L(null,5,null,null),'gemini-lite':L(null,6,null,null),'groq-gpt-oss-120b':L(null,6,null,null),'groq-gpt-oss-20b':L(null,6,null,null),'or-free':L(null,4,null,null)};
 const CFG=(()=>{
  const o=get('cfg2',{});
  const old=get('cfg',{});
- const c={strategy:'max-limit-first',scope:'global',safetyMargin:0.9,outTokens:600,strongOnlyHard:true,manualModel:'',keys:Object.assign({},old.keys||{}),models:[]};
- Object.assign(c,o);c.keys=Object.assign({},old.keys||{},o.keys||{});
+ const c={removed:[],cacheOn:true,keys2:{},strategy:'max-limit-first',scope:'global',safetyMargin:0.9,outTokens:600,strongOnlyHard:true,manualModel:'',keys:Object.assign({},old.keys||{}),models:[]};
+ Object.assign(c,o);c.keys=Object.assign({},old.keys||{},o.keys||{});c.keys2=Object.assign({},o.keys2||{});
  const have=new Map((o.models||[]).map(m=>[m.id,m]));
- c.models=DEFAULT_MODELS.map(d=>{const u=have.get(d.id);return u?Object.assign({},d,u,{limits:Object.assign({},d.limits,u.limits||{})}):JSON.parse(JSON.stringify(d))});
+ const rem=new Set(o.removed||[]);
+ c.models=DEFAULT_MODELS.filter(d=>!rem.has(d.id)).map(d=>{const u=have.get(d.id);return u?Object.assign({},d,u,{limits:Object.assign({},d.limits,u.limits||{})}):JSON.parse(JSON.stringify(d))});
  for(const m of o.models||[])if(!DEFAULT_MODELS.some(d=>d.id===m.id))c.models.push(m);
- for(const m of c.models)if(m.enabled==null)m.enabled=true;
- if(DEMO)for(const m of c.models)if(DEMO_LIMITS[m.id])m.limits=DEMO_LIMITS[m.id];
+ for(const m of c.models){if(m.enabled==null)m.enabled=true;if(!m.skills)m.skills=(SK[m.id]||ALLSK).slice();if(m.weight==null)m.weight=1}
+ if(DEMO){c.keys.groq='gsk_demo_1';c.keys2.groq=['gsk_demo_2']}
+ if(DEMO)for(const m of c.models)if(DEMO_LIMITS[m.id]){m.shownLimits=m.limits;m.limits=DEMO_LIMITS[m.id]}
  return c;
 })();
 const saveCfg=()=>{if(!DEMO)set('cfg2',CFG)};
-const models=pool=>CFG.models.filter(m=>!pool||m.pool===pool);
+const models=pool=>CFG.models.filter(m=>!pool||m.pool===pool).sort((a,b)=>(a.priority||0)-(b.priority||0));
+
+/* ---------- plan (free / płatny) i opis limitów ---------- */
+const PLAN_DEFAULT={puter:'free',gemini:'free',groq:'free',openrouter:'unknown'};
+function planOf(m){
+ if(m.plan&&m.plan!=='auto')return m.plan;
+ if(m.provider==='openrouter')return /:free$|^openrouter\/free$/.test(m.model)?'free':'unknown';
+ return PLAN_DEFAULT[m.provider]||'unknown';
+}
+function planLabel(m){
+ const p=planOf(m);
+ if(p==='free')return m.provider==='puter'?'darmowy (limit konta Puter)':'darmowy';
+ return p==='paid'?'płatny':'plan do sprawdzenia';
+}
+function limitText(m){
+ const l=m.shownLimits||m.limits||{},f=n=>n>=1000?(n/1000)+' tys.':n,out=[];
+ if(l.rpm!=null)out.push(f(l.rpm)+' zapyt./min');
+ if(l.rpd!=null)out.push(f(l.rpd)+' zapyt./dzień');
+ if(l.tpm!=null)out.push(f(l.tpm)+' tok./min');
+ if(l.tpd!=null)out.push(f(l.tpd)+' tok./dzień');
+ return out.length?out.join(' · '):'brak danych o limitach';
+}
+
+/* ---------- katalog znanych modeli + wymiana / dodawanie ---------- */
+const C=(provider,name,model,tier,limits,reset)=>({provider,name,model,tier,limits:limits||L(null,null,null,null),reset:reset||'utc'});
+const CATALOG=[
+ C('puter','Claude Sonnet (Puter)','claude-sonnet-5-5','strong'),C('puter','Claude Haiku (Puter)','claude-haiku-5-5','cheap'),C('puter','Claude Opus (Puter)','claude-opus-5-5','strong'),
+ C('gemini','Gemini Flash (najnowszy)','gemini-flash-latest','cheap',L(5,20,null,null),'pt'),C('gemini','Gemini 3.8 Flash','gemini-3.8-flash','cheap',L(5,20,null,null),'pt'),
+ C('gemini','Gemini 3.6 Flash','gemini-3.6-flash','cheap',L(5,20,null,null),'pt'),C('gemini','Gemini 3.5 Flash-Lite','gemini-3.5-flash-lite','cheap',L(5,20,null,null),'pt'),
+ C('groq','Groq GPT-OSS 120B','openai/gpt-oss-120b','cheap',L(30,1000,null,null)),C('groq','Groq GPT-OSS 20B','openai/gpt-oss-20b','cheap',L(30,1000,null,null)),
+ C('groq','Groq Llama 3.3 70B','llama-3.3-70b-versatile','cheap',L(30,1000,null,null)),
+ C('openrouter','OpenRouter Free (router)','openrouter/free','cheap',L(20,50,null,null)),C('openrouter','OpenRouter GPT-OSS 120B (free)','openai/gpt-oss-120b:free','cheap',L(20,50,null,null)),
+ C('openrouter','OpenRouter Llama 3.3 70B (free)','meta-llama/llama-3.3-70b-instruct:free','cheap',L(20,50,null,null))
+];
+const uid=()=>'m'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+const inUse=(provider,model)=>CFG.models.some(m=>m.provider===provider&&m.model===model);
+function fromSpec(s,extra){
+ const n=Object.assign({id:uid(),enabled:true,verified:false,reset:'utc',tier:'cheap'},JSON.parse(JSON.stringify(s)),extra);
+ n.limits=Object.assign(L(null,null,null,null),n.limits||{});if(!n.skills)n.skills=ALLSK.slice();if(n.weight==null)n.weight=1;
+ if(DEMO){n.shownLimits=n.limits;n.limits=L(null,6,null,null)}
+ return n;
+}
+function replaceModel(id,spec){ // ten sam zespół, rodzaj i priorytet; licznik od zera
+ const i=CFG.models.findIndex(m=>m.id===id);if(i<0)return null;const old=CFG.models[i];
+ const n=fromSpec(spec,{pool:old.pool,priority:old.priority,tier:old.tier});
+ CFG.models[i]=n;
+ if(DEFAULT_MODELS.some(d=>d.id===id)&&!CFG.removed.includes(id))CFG.removed.push(id);
+ if(CFG.manualModel===id)CFG.manualModel=n.id;
+ delete Usage.data[Usage.key(id)];delete Cool.data[id];Usage.save();Cool.save();saveCfg();return n;
+}
+function addModel(pool,spec){
+ const n=fromSpec(spec,{pool,priority:Math.max(0,...CFG.models.map(m=>m.priority||0))+1});
+ CFG.models.push(n);saveCfg();return n;
+}
 
 /* ---------- czas / okna ---------- */
 function ptSince(now){
@@ -74,20 +131,20 @@ const Cool={
 
 /* ---------- Limiter ---------- */
 const Limiter={
- eff(v){return v==null?Infinity:v<=0?0:Math.max(1,Math.floor(v*CFG.safetyMargin))},
+ eff(v,m){const nk=m&&m.provider!=='puter'?Keys.count(m.provider):1;return v==null?Infinity:v<=0?0:Math.max(1,Math.floor(v*CFG.safetyMargin))*nk},
  check(m,est,now=Date.now()){
   const bl=[];
   for(const w of ['minute','day']){
    const u=Usage.win(m,w,now),rq=w==='minute'?'rpm':'rpd',tk=w==='minute'?'tpm':'tpd',at=Usage.next(m,w,now);
-   if(u.requests+1>this.eff(m.limits[rq]))bl.push({limit:rq,at});
-   if(u.tokens+est>this.eff(m.limits[tk]))bl.push({limit:tk,at});
+   if(u.requests+1>this.eff(m.limits[rq],m))bl.push({limit:rq,at});
+   if(u.tokens+est>this.eff(m.limits[tk],m))bl.push({limit:tk,at});
   }
   return bl;
  },
  remaining(m,est,now=Date.now()){
   const u=Usage.win(m,'day',now);
-  if(m.limits.rpd!=null)return this.eff(m.limits.rpd)-u.requests;
-  if(m.limits.tpd!=null)return Math.floor((this.eff(m.limits.tpd)-u.tokens)/Math.max(est,1));
+  if(m.limits.rpd!=null)return this.eff(m.limits.rpd,m)-u.requests;
+  if(m.limits.tpd!=null)return Math.floor((this.eff(m.limits.tpd,m)-u.tokens)/Math.max(est,1));
   return Infinity;
  },
  reserve(m,est){ // synchroniczne = atomowe w jednowątkowym JS
@@ -100,7 +157,7 @@ const Limiter={
 };
 
 /* ---------- Stats: licznik tokenów ---------- */
-const baseStats=()=>({total:{in:0,out:0,calls:0},kind:{},model:{},rules:0});
+const baseStats=()=>({total:{in:0,out:0,calls:0},kind:{},model:{},rules:0,cache:{hits:0,saved:0}});
 const Stats={
  data:DEMO?baseStats():Object.assign(baseStats(),get('tok2',{})),
  add(kind,m,tin,tout){
@@ -109,6 +166,7 @@ const Stats={
   this.save();
  },
  rule(){this.data.rules++;this.save()},
+ cacheHit(saved){const c=this.data.cache||(this.data.cache={hits:0,saved:0});c.hits++;c.saved+=saved||0;this.save()},
  save(){if(!DEMO)set('tok2',this.data)},
  reset(){this.data=baseStats();this.save()}
 };
@@ -122,15 +180,22 @@ const Strategy={
  'max-limit-first':c=>c.slice().sort((a,b)=>(b.rem-a.rem)||(a.m.priority-b.m.priority)),
  'fill-then-next':c=>c.slice().sort((a,b)=>a.m.priority-b.m.priority),
  'round-robin':c=>{const s=c.slice().sort((a,b)=>a.m.priority-b.m.priority),i=(rr++)%s.length;return s.slice(i).concat(s.slice(0,i))},
+ 'weighted':c=>{const s=c.slice().sort((a,b)=>a.m.priority-b.m.priority);let r=Math.random()*s.reduce((x,y)=>x+(y.m.weight||1),0),i=0;for(;i<s.length-1;i++){r-=(s[i].m.weight||1);if(r<=0)break}const p=s.splice(i,1)[0];return[p,...s]},
  'manual':c=>c.filter(x=>x.m.id===CFG.manualModel)
 };
-const STRATEGY_NAMES={'max-limit-first':'Największy pozostały limit','fill-then-next':'Wyczerp jeden, potem następny','round-robin':'Po kolei (round-robin)','manual':'Ręczny wybór'};
+const STRATEGY_NAMES={'max-limit-first':'Największy pozostały limit','fill-then-next':'Wyczerp jeden, potem następny','round-robin':'Po kolei (round-robin)','weighted':'Wagi (rozkładanie ruchu)','manual':'Ręczny wybór'};
 
 /* ---------- Keys (półautomat) ---------- */
 const PAT=[{p:'openrouter',re:/^sk-or-[A-Za-z0-9_\-]{20,}$/},{p:'groq',re:/^gsk_[A-Za-z0-9]{20,}$/},{p:'gemini',re:/^AIza[0-9A-Za-z_\-]{30,}$/}];
+const keyIdx={};
 const Keys={
  detect(text){const t=String(text||'').trim().replace(/^["'`]+|["'`]+$/g,'');for(const x of PAT)if(x.re.test(t))return{provider:x.p,key:t};return null},
- has(m){return DEMO||(m.provider==='puter'?puterOK():!!CFG.keys[m.provider])},
+ list(p){return [CFG.keys[p],...(CFG.keys2[p]||[])].filter(Boolean)},
+ count(p){return Math.max(1,this.list(p).length)},
+ cur(p){const l=this.list(p);return l.length?l[(keyIdx[p]||0)%l.length]:''},
+ rotate(p){const n=this.list(p).length;if(n<2)return false;keyIdx[p]=((keyIdx[p]||0)+1)%n;return true},
+ has(m){return DEMO||(m.provider==='puter'?puterOK():this.list(m.provider).length>0)},
+ remove(p,i){const l=this.list(p);l.splice(i,1);CFG.keys[p]=l[0]||'';CFG.keys2[p]=l.slice(1);if(!CFG.keys[p])delete CFG.keys[p];keyIdx[p]=0;saveCfg()},
  async validate(p,key){
   if(DEMO){await sleep(500);return true}
   const spec={gemini:['https://generativelanguage.googleapis.com/v1beta/models?pageSize=1',{'x-goog-api-key':key}],
@@ -141,13 +206,16 @@ const Keys={
   if(r.status===400||r.status===401||r.status===403)return false;
   throw new Error('Dostawca odpowiedział HTTP '+r.status);
  },
- async add(text){
+ async add(text){ // kolejny klucz tylko z tego samego konta; maks. 3 na dostawcę
   const d=this.detect(text);
   if(!d)throw new Error('Nie rozpoznaję tego klucza. Wklej sam klucz (AIza…, gsk_… albo sk-or-…).');
+  const l=this.list(d.provider);
+  if(l.includes(d.key))throw new Error('Ten klucz jest już zapisany.');
+  if(l.length>=3)throw new Error('Maksymalnie 3 klucze na dostawcę.');
   if(!await this.validate(d.provider,d.key))throw new Error('Dostawca odrzucił ten klucz ('+PROV[d.provider].name+').');
-  CFG.keys[d.provider]=d.key;
-  for(const m of CFG.models)if(m.provider===d.provider)m.enabled=true;
-  saveCfg();return d.provider;
+  if(!CFG.keys[d.provider])CFG.keys[d.provider]=d.key;else(CFG.keys2[d.provider]||(CFG.keys2[d.provider]=[])).push(d.key);
+  for(const m of CFG.models)if(m.provider===d.provider&&!m.manualOff)m.enabled=true;
+  saveCfg();return{provider:d.provider,extra:l.length>0};
  }
 };
 
@@ -155,7 +223,7 @@ const Keys={
 const E=(status,msg,extra)=>Object.assign(new Error(msg),{status,msg},extra);
 const retryAfter=r=>{const v=r.headers&&r.headers.get&&r.headers.get('retry-after');const n=v&&Number(v);return n>0?n:0};
 async function oa(url,m,prompt,signal,json){
- const r=await fetch(url,{method:'POST',signal,headers:{'Content-Type':'application/json',Authorization:'Bearer '+CFG.keys[m.provider]},
+ const r=await fetch(url,{method:'POST',signal,headers:{'Content-Type':'application/json',Authorization:'Bearer '+Keys.cur(m.provider)},
   body:JSON.stringify({model:m.model,messages:[{role:'user',content:json&&!/json/i.test(prompt)?prompt+'\nOdpowiedz w formacie JSON.':prompt}],...(json?{response_format:{type:'json_object'}}:{})})});
  if(!r.ok)throw E(r.status,'HTTP '+r.status+' '+(await r.text()).slice(0,160),{retryAfter:retryAfter(r)});
  const j=await r.json();return{text:j.choices?.[0]?.message?.content||'',tokens:j.usage?.total_tokens};
@@ -171,7 +239,7 @@ const Providers={
   }
   if(m.provider==='gemini'){
    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(m.model)+':generateContent',{method:'POST',signal,
-    headers:{'Content-Type':'application/json','x-goog-api-key':CFG.keys.gemini},
+    headers:{'Content-Type':'application/json','x-goog-api-key':Keys.cur('gemini')},
     body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json'}})});
    if(!r.ok){const t=await r.text();const mm=t.match(/"retryDelay":\s*"(\d+)/);throw E(r.status,'HTTP '+r.status+' '+t.slice(0,160),{retryAfter:retryAfter(r)||(mm?+mm[1]:0)})}
    const j=await r.json();return{text:(j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join(''),tokens:j.usageMetadata?.totalTokenCount};
@@ -195,7 +263,7 @@ function noCandidates(pool,all,blocked){
 }
 async function route(pool,prompt,opt={}){
  const est=Math.ceil(prompt.length/4)+(CFG.outTokens||0);
- const tried=new Set();
+ const tried=new Set(),rot={};
  for(;;){
   const now=Date.now(),all=CFG.models.filter(m=>m.pool===pool&&m.enabled),cands=[],blocked=[];
   for(const m of all){
@@ -209,10 +277,11 @@ async function route(pool,prompt,opt={}){
   if(CFG.strongOnlyHard!==false&&cands.length){ // tani model domyślnie, mocny tylko przy trudnych decyzjach
    const want=opt.hard?'strong':'cheap',pref=cands.filter(c=>(c.m.tier||'cheap')===want);if(pref.length)pool2=pref;
   }
+  if(opt.pk&&pool2.length){const sk=pool2.filter(c=>(c.m.skills||ALLSK).includes(opt.pk));if(sk.length)pool2=sk} // dobór do rodzaju projektu
   const ordered=pool2.length?(Strategy[CFG.strategy]||Strategy['max-limit-first'])(pool2):[];
   if(!ordered.length)throw noCandidates(pool,all,blocked);
   const m=ordered[0].m,res=Limiter.reserve(m,est);
-  if(lastModel[pool]&&lastModel[pool]!==m.id)Notifier.emit('switch',{pool,from:lastModel[pool],to:m});
+  if(lastModel[pool]&&lastModel[pool]!==m.id)Notifier.emit('switch',{pool,from:CFG.models.find(x=>x.id===lastModel[pool])||null,to:m});
   lastModel[pool]=m.id;
   if(opt.onModel)opt.onModel(m);
   try{
@@ -223,8 +292,11 @@ async function route(pool,prompt,opt={}){
    return{text:r.text,model:m};
   }catch(e){
    if(opt.signal&&opt.signal.aborted){Limiter.release(res);throw e}
-   tried.add(m.id);
    const txt=String(e.msg||e.message||'');
+   if((e.status===429||/rate.?limit|quota/i.test(txt))&&Keys.count(m.provider)>1&&m.provider!=='puter'&&(rot[m.provider]=(rot[m.provider]||0)+1)<Keys.count(m.provider)){
+    Keys.rotate(m.provider);Notifier.emit('rotate',{model:m});continue; // ten sam model, drugi klucz z tego samego konta
+   }
+   tried.add(m.id);
    if(e.status===429||/quota|exhaust|rate.?limit|insufficient|credit/i.test(txt)){
     const s=e.retryAfter||60;Cool.set(m.id,s*1000);Notifier.emit('cooldown',{model:m,seconds:s});
    }else{
@@ -234,6 +306,8 @@ async function route(pool,prompt,opt={}){
   }
  }
 }
+const ready=(pool,est=800)=>CFG.models.some(m=>m.pool===pool&&m.enabled&&Keys.has(m)&&!Cool.until(m.id)&&!Limiter.check(m,est).length);
+const hasStrong=pool=>CFG.models.some(m=>m.pool===pool&&m.enabled&&(m.tier||'cheap')==='strong'&&Keys.has(m)&&!Cool.until(m.id)&&!Limiter.check(m,800).length);
 const available=pool=>CFG.models.filter(m=>m.pool===pool&&m.enabled&&Keys.has(m)&&!Cool.until(m.id));
 function status(m,now=Date.now()){
  if(!m.enabled)return{t:'wyłączony',c:''};
@@ -248,8 +322,9 @@ const mockHit={};
 async function mock(m,prompt,signal){
  await sleep(600+Math.random()*900);
  if(signal&&signal.aborted)throw Object.assign(new Error('abort'),{name:'AbortError'});
- if(m.id==='groq-gpt-oss-120b'&&!mockHit.a){mockHit.a=1;throw E(429,'HTTP 429 rate limit',{retryAfter:30})}
+ if(m.id==='groq-gpt-oss-120b'&&Keys.cur('groq')==='gsk_demo_1'&&!mockHit.a){mockHit.a=1;throw E(429,'HTTP 429 rate limit',{retryAfter:30})}
  let o;
+ if(/NOWE POLECENIE OD MARCINA: test kaskady/i.test(prompt)&&(m.tier||'cheap')==='cheap'&&!/słaba lub niepoprawna/.test(prompt))return{text:'nie wiem',tokens:40};
  if(/ZADANIE POMOCNICZE/.test(prompt)){
   const kind=(prompt.match(/rodzaj: ([^)]+)\)/)||[])[1]||'szkic',task=(prompt.match(/ZADANIE POMOCNICZE \(rodzaj: [^)]*\): ([^\n]+)/)||[])[1]||'';
   o={summary:'Gotowy '+kind+': '+task.slice(0,80),title:(kind[0].toUpperCase()+kind.slice(1))+' – '+task.slice(0,40),content:'# '+kind+'\n(Treść udawana w trybie pokazowym)\n- punkt 1 dla: '+task+'\n- punkt 2\n- punkt 3'};
@@ -259,7 +334,7 @@ async function mock(m,prompt,signal){
  }else if(/NOWE POLECENIE OD MARCINA/.test(prompt)){
   const cmd=(prompt.match(/NOWE POLECENIE OD MARCINA: ([^\n]+)/)||[])[1]||'';
   if(/etap|duż|pełn/i.test(cmd))o={pm:{reply:'To duże zadanie – dzielę na etapy.',newTasks:[],state:{goal:cmd.slice(0,120),decisions:['Etapy uruchamiane osobno'],changes:[],next:'Etap E1'},stages:[{title:'Architektura',agent:'arch',task:'Rozpisz moduły'},{title:'Ekrany',agent:'ux',task:'Rozpisz ekrany'},{title:'Testy',agent:'qa',task:'Scenariusze testów'}]},agents:[]};
-  else o={pm:{reply:'Cel: „'+cmd.slice(0,80)+'”. Architekt robi plan, UX ekrany, a pomocnicy przygotują szkice i testy równolegle.',newTasks:[{title:'Plan: '+cmd.slice(0,50),agent:'arch'},{title:'Ekrany: '+cmd.slice(0,40),agent:'ux'}],state:{goal:cmd.slice(0,120),decisions:['Zespół zapasowy robi szkice'],changes:[],next:'Przegląd szkiców'}},
+  else o={pm:{kind:/ekran|ux/i.test(cmd)?'ux':'kod',reply:'Cel: „'+cmd.slice(0,80)+'”. Architekt robi plan, UX ekrany, a pomocnicy przygotują szkice i testy równolegle.',newTasks:[{title:'Plan: '+cmd.slice(0,50),agent:'arch'},{title:'Ekrany: '+cmd.slice(0,40),agent:'ux'}],state:{goal:cmd.slice(0,120),decisions:['Zespół zapasowy robi szkice'],changes:[],next:'Przegląd szkiców'}},
    agents:[{agent:'arch',reply:'Proponuję 3 moduły: dane, logika, widok. Szczegóły w planie.',moves:[],newTasks:[],artifact:{title:'Plan architektury',type:'plan',lang:'md',content:'# Plan\n1. Dane\n2. Logika\n3. Widok'}},
     {agent:'ux',reply:'Dwa ekrany: lista i szczegóły. Duże przyciski pod kciuk.',moves:[],newTasks:[],artifact:null}],
    delegate:[{for:'fe',kind:'szkic',task:'szkic ekranu listy'},{for:'qa',kind:'qa',task:'scenariusze testowe dla listy'},{for:'be',kind:'wariant',task:'wariant zapisu danych'}]};
@@ -267,6 +342,6 @@ async function mock(m,prompt,signal){
  const text=JSON.stringify(o);return{text,tokens:Math.ceil((prompt.length+text.length)/4)};
 }
 
-return{CFG,DEMO,PROV,STRATEGY_NAMES,DEFAULT_MODELS,Usage,Limiter,Strategy,Notifier,Keys,Cool,Stats,saveCfg,models,available,status,fmtTime,fmtLeft,
+return{ALLSK,ready,hasStrong,planOf,planLabel,limitText,CATALOG,inUse,replaceModel,addModel,CFG,DEMO,PROV,STRATEGY_NAMES,DEFAULT_MODELS,Usage,Limiter,Strategy,Notifier,Keys,Cool,Stats,saveCfg,models,available,status,fmtTime,fmtLeft,
  Router:{route},puterOK};
 })();

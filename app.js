@@ -27,16 +27,16 @@ const lsSet=(k,v)=>{try{localStorage.setItem(LS+k,JSON.stringify(v))}catch(e){to
 /* ---------- dane ---------- */
 const S={projects:lsGet('projects',null)||DEF.map(p=>({...p,n:0})),cur:lsGet('cur','alfi'),D:{},tab:'chat',working:null,ctrl:null,open:null,busy:false};
 const P=()=>S.projects.find(p=>p.id===S.cur)||S.projects[0];
-const D=(id=S.cur)=>S.D[id]||(S.D[id]=Object.assign({tasks:[],arts:[],msgs:[],ts:0,state:null},lsGet('p/'+id,{})));
+const D=(id=S.cur)=>S.D[id]||(S.D[id]=Object.assign({tasks:[],arts:[],msgs:[],ts:0,state:null,queue:[],kind:''},lsGet('p/'+id,{})));
 const puterOK=()=>{try{return !!(window.puter&&puter.auth.isSignedIn())}catch(e){return false}};
 let syncT={};
 function persist(id=S.cur){
  const d=D(id);d.ts=Date.now();
  if(d.msgs.length>300)d.msgs=d.msgs.slice(-300);
- lsSet('p/'+id,{tasks:d.tasks,arts:d.arts,msgs:d.msgs,ts:d.ts,state:d.state});
+ lsSet('p/'+id,{tasks:d.tasks,arts:d.arts,msgs:d.msgs,ts:d.ts,state:d.state,queue:d.queue,kind:d.kind});
  lsSet('projects',S.projects);
  if(puterOK()){clearTimeout(syncT[id]);syncT[id]=setTimeout(()=>{
-  puter.kv.set('6on1:p:'+id,JSON.stringify({tasks:d.tasks,arts:d.arts,msgs:d.msgs,ts:d.ts,state:d.state})).catch(()=>toast('Synchronizacja z chmurą nie powiodła się.'));
+  puter.kv.set('6on1:p:'+id,JSON.stringify({tasks:d.tasks,arts:d.arts,msgs:d.msgs,ts:d.ts,state:d.state,queue:d.queue,kind:d.kind})).catch(()=>toast('Synchronizacja z chmurą nie powiodła się.'));
   puter.kv.set('6on1:projects',JSON.stringify({list:S.projects,ts:Date.now()})).catch(()=>{});
  },1200)}
 }
@@ -79,6 +79,7 @@ function renderChat(m){
   return}
  const stick=m.scrollHeight-m.scrollTop-m.clientHeight<80||!m.querySelector('.msg');
  const els=list.map(x=>{
+  if(x.a==='sys')return h('div',{class:'sysmsg',text:x.t});
   const me=x.a==='user',a=AGM[x.a],notes=[];
   for(const n of x.notes||[])notes.push(h('span',{text:n}));
   if(x.art)notes.push(h('button',{type:'button',style:'--c:'+(a?a.c:'#fff'),text:'Artefakt: '+x.art.title,on:{click:()=>{S.tab='arts';S.open=x.art.id;renderMain()}}}));
@@ -87,6 +88,8 @@ function renderChat(m){
  if(S.working){const a=AGM[S.working]||AGM.pm;els.push(h('div',{class:'msg',style:'--c:'+a.c},av(a.id),h('div',{class:'bd'},h('div',{class:'hd'},h('b',{text:S.working==='team'?'Zespół':a.name}),' myśli',S.via?h('span',{class:'via',text:'· '+S.via}):null),h('div',{class:'dots'},h('i'),h('i'),h('i')))))}
  const sg=(D().state&&D().state.stages)||[],pend=sg.filter(x=>!x.done);
  if(pend.length&&!S.busy)els.push(h('div',{class:'stagebar'},h('span',{text:'Etap '+(sg.length-pend.length+1)+'/'+sg.length+': '+pend[0].title}),h('button',{type:'button',class:'btn p',text:'Uruchom etap',on:{click:runStageUI}})));
+ const q=D().queue||[];
+ if(q.length)els.push(h('div',{class:'stagebar qbar'},h('span',{text:'W kolejce: '+q.length+' · rusza ok. '+tm(q[0].resetAt)+' („'+q[0].text.slice(0,36)+'…”)'}),h('button',{type:'button',class:'btn p',text:'Uruchom teraz',on:{click:()=>drainQueue(true)}}),h('button',{type:'button',class:'btn d',text:'Usuń',on:{click:()=>{D().queue=q.slice(1);persist();renderMain()}}})));
  m.replaceChildren(...els);
  if(stick)m.scrollTop=m.scrollHeight;
 }
@@ -156,52 +159,94 @@ function switchProject(id){
  S.cur=id;S.open=null;lsSet('cur',id);renderMain();
 }
 /* ---------- klucze, modele, zużycie ---------- */
-async function addKeyText(text){
- try{const p=await R.Keys.add(text);toast('Dodano klucz: '+R.PROV[p].name+'. Modele włączone.');if($('sheet').classList.contains('open'))settingsSheet();renderMain()}
+async function addKeyText(text,after){
+ try{const r=await R.Keys.add(text);toast((r.extra?'Dodano kolejny klucz (to samo konto): ':'Dodano klucz: ')+R.PROV[r.provider].name+'.');if(after)after();else if($('sheet').classList.contains('open'))settingsSheet();renderMain()}
  catch(e){toast(e.message||'Nie udało się dodać klucza.')}
 }
-async function pasteKey(){
- try{const t=await navigator.clipboard.readText();if(!t)return toast('Schowek jest pusty.');await addKeyText(t)}
+async function pasteKey(after){
+ try{const t=await navigator.clipboard.readText();if(!t)return toast('Schowek jest pusty.');await addKeyText(t,after)}
  catch(e){toast('Przeglądarka nie dała dostępu do schowka. Wklej klucz w polu poniżej.');const i=$('keyIn');if(i)i.focus()}
 }
 function settingsSheet(){
+ const mask=k=>k.slice(0,5)+'…'+k.slice(-4);
  const cards=['puter','gemini','groq','openrouter'].map(id=>{
-  const p=R.PROV[id],has=id==='puter'?R.puterOK():!!R.CFG.keys[id];
-  const state=has?(id==='puter'?'zalogowany':'klucz zapisany'):(R.DEMO&&id!=='puter'?'tryb pokazowy':(id==='puter'?'niezalogowany':'brak klucza'));
+  const p=R.PROV[id],ks=id==='puter'?[]:R.Keys.list(id),has=id==='puter'?R.puterOK():ks.length>0;
+  const state=has?(id==='puter'?'zalogowany':ks.length>1?ks.length+' klucze':'klucz zapisany'):(R.DEMO&&id!=='puter'?'tryb pokazowy':(id==='puter'?'niezalogowany':'brak klucza'));
   const link=h('a',{class:'btn lnk',href:p.link,target:'_blank',rel:'noopener',text:'1. Otwórz stronę'});
   return h('div',{class:'prov'},h('h3',{},h('span',{text:p.name}),h('small',{class:has?'ok':'',text:state})),
    h('p',{text:p.hint}),
+   ...ks.map((k,i)=>h('div',{class:'krow'},h('small',{text:(i?'Klucz '+(i+1):'Klucz główny')+': '+mask(k)}),h('button',{type:'button',class:'btn sm d',text:'Usuń',on:{click:()=>{R.Keys.remove(id,i);settingsSheet();renderMain()}}}))),
    id==='puter'?h('div',{class:'row'},h('button',{type:'button',class:'btn',text:has?'Wyloguj z Puter':'Zaloguj do Puter',on:{click:async()=>{try{if(R.puterOK())await puter.auth.signOut();else{await puter.auth.signIn();await pullCloud()}}catch(e){toast('Logowanie przerwane.')}settingsSheet();renderMain()}}})):
-   h('div',{class:'row'},link,h('button',{type:'button',class:'btn p',text:'2. Wklej klucz',on:{click:pasteKey}}),has?h('button',{type:'button',class:'btn d',text:'Usuń klucz',on:{click:()=>{delete R.CFG.keys[id];R.saveCfg();settingsSheet();renderMain()}}}):null));
+   h('div',{class:'row'},link,ks.length<3?h('button',{type:'button',class:'btn p',text:has?'Dodaj kolejny klucz (to samo konto)':'2. Wklej klucz',on:{click:()=>pasteKey()}}):null));
  });
  const inp=h('input',{id:'keyIn',type:'password',autocomplete:'off',placeholder:'Wklej tutaj klucz (rozpoznam dostawcę sam)'});
  inp.addEventListener('input',()=>{if(R.Keys.detect(inp.value)){const v=inp.value;inp.value='';addKeyText(v)}});
  sheet(h('h2',{text:'Ustawienia'}),
   h('p',{style:'color:var(--mute);font-size:14px;margin:0 0 10px',text:'Klucza nie da się wygenerować za Ciebie. Otwórz stronę dostawcy, skopiuj klucz i wróć: aplikacja rozpozna dostawcę, sprawdzi klucz, zapisze go i włączy modele. Klucze zostają tylko w tej przeglądarce.'}),
-  h('div',{class:'row',style:'margin-bottom:10px'},h('button',{type:'button',class:'btn p',text:'Wklej klucz ze schowka',on:{click:pasteKey}})),
+  h('div',{class:'row',style:'margin-bottom:10px'},h('button',{type:'button',class:'btn p',text:'Wklej klucz ze schowka',on:{click:()=>pasteKey()}})),
   inp,h('div',{style:'height:10px'}),...cards,
+  h('p',{class:'note',text:'Kolejne klucze (maks. 3 na dostawcę) pomagają tylko, gdy są z TEGO SAMEGO konta. Zakładanie wielu kont u jednego dostawcy łamie jego regulamin, więc tego nie rób. Przy Gemini limit liczy się na projekt, więc działa tylko klucz z innego projektu w tym samym koncie. Gdy klucz dostanie limit, aplikacja sama przełączy się na następny.'}),
   h('div',{class:'row'},h('button',{type:'button',class:'btn',text:'Kopia danych',on:{click:()=>{const all={projects:S.projects,data:Object.fromEntries(S.projects.map(p=>[p.id,D(p.id)]))};saveFile('6on1-kopia-'+new Date().toLocaleDateString('sv')+'.json',JSON.stringify(all,null,1),'application/json')}}}),
    h('button',{type:'button',class:'btn',text:'Zamknij',on:{click:closeSheet}})));
 }
 const TIER={cheap:'tani',strong:'mocny'};
 const KIND={team:'Plan zespołu (PM)',agent:'Pojedynczy agent',helper:'Pomocnicy',approval:'Zatwierdzanie',stage:'Etapy'};
-const kindLabel=k=>{const[a,b]=k.split(':');return(KIND[a]||a)+(b?' · '+b:'')};
+const kindLabel=k=>{const c=/\+cascade$/.test(k);k=k.replace(/\+cascade$/,'');const[a,b]=k.split(':');return(KIND[a]||a)+(b?' · '+b:'')+(c?' (kaskada: mocny poprawia)':'')};
 const fmtN=n=>n>=1e6?(n/1e6).toFixed(1)+' mln':n>=1e3?(n/1e3).toFixed(1)+' tys.':String(n);
 function modelRow(mm){
+ const row=modelRowBtn(mm);
+ return h('div',{class:'mwrap'},row,h('div',{class:'macts'},h('button',{type:'button',class:'btn sm',text:'Wymień',on:{click:()=>pickSheet('replace',mm)}}),h('button',{type:'button',class:'btn sm',text:'Włącz nowy model',on:{click:()=>pickSheet('add',mm)}})));
+}
+const planCls=m=>({free:'ok',paid:'bad'}[R.planOf(m)]||'');
+function modelRowBtn(mm){
  const st=R.status(mm),u=R.Usage.win(mm,'day'),um=R.Usage.win(mm,'minute');
- const lim=mm.limits.rpd!=null?R.Limiter.eff(mm.limits.rpd):null,pct=lim?Math.min(100,Math.round(u.requests/lim*100)):0;
+ const lim=mm.limits.rpd!=null?R.Limiter.eff(mm.limits.rpd,mm):null,pct=lim?Math.min(100,Math.round(u.requests/lim*100)):0;
  return h('button',{type:'button',class:'mrow',on:{click:()=>modelSheet(mm)}},
-  h('div',{class:'row2'},h('b',{text:mm.name}),h('span',{class:'badge',text:TIER[mm.tier||'cheap']}),h('span',{class:'badge '+st.c,text:st.t})),
+  h('div',{class:'row2'},h('b',{text:mm.name}),h('span',{class:'badge',text:TIER[mm.tier||'cheap']}),h('span',{class:'badge '+planCls(mm),text:R.planLabel(mm)}),h('span',{class:'badge '+st.c,text:st.t})),
   h('div',{class:'bar'},h('i',{style:'width:'+pct+'%'})),
-  h('small',{text:(lim?u.requests+' / '+lim+' zapytań dziś':u.requests+' zapytań dziś (bez limitu w configu)')+' · '+um.requests+' w tej minucie'+(mm.verified?'':' · limit do sprawdzenia')}));
+  h('small',{text:(lim?u.requests+' / '+lim+' zapytań dziś':u.requests+' zapytań dziś')+' · '+um.requests+' w tej minucie'}),
+  h('small',{class:'lim',text:'Limity: '+R.limitText(mm)+(mm.verified?' (sprawdzone przez Ciebie)':' (nieweryfikowane)')}));
+}
+function keySheet(p,after){
+ const pr=R.PROV[p],fin=()=>{closeSheet();if(after)after()};
+ const inp=h('input',{id:'keyIn',type:'password',autocomplete:'off',placeholder:'Wklej tutaj klucz'});
+ inp.addEventListener('input',()=>{if(R.Keys.detect(inp.value)){const v=inp.value;inp.value='';addKeyText(v,fin)}});
+ sheet(h('h2',{text:'Dostęp: '+pr.name}),h('p',{class:'note',text:'Model jest już dodany. Zacznie działać po podłączeniu dostawcy. '+pr.hint}),
+  p==='puter'?h('div',{class:'row'},h('button',{type:'button',class:'btn p',text:'Zaloguj do Puter',on:{click:async()=>{try{await puter.auth.signIn();await pullCloud();fin()}catch(e){toast('Logowanie przerwane.')}}}})):
+  h('div',{},h('div',{class:'row'},h('a',{class:'btn lnk',href:pr.link,target:'_blank',rel:'noopener',text:'1. Otwórz stronę'}),h('button',{type:'button',class:'btn p',text:'2. Wklej klucz',on:{click:()=>pasteKey(fin)}})),h('div',{style:'height:10px'}),inp),
+  h('div',{class:'row',style:'margin-top:12px'},h('button',{type:'button',class:'btn',text:'Później',on:{click:closeSheet}})));
+}
+function pickSheet(mode,mm){
+ const teamName=mm.pool==='main'?'głównym zespole':'zespole zapasowym';
+ const use=spec=>{
+  const n=mode==='replace'?R.replaceModel(mm.id,spec):R.addModel(mm.pool,spec);
+  closeSheet();renderMain();toast((mode==='replace'?'Wymieniono na: ':'Dodano: ')+n.name);
+  if(!R.Keys.has(n))keySheet(n.provider,()=>renderMain());
+ };
+ const avail=R.CATALOG.filter(c=>!R.inUse(c.provider,c.model));
+ const groups=['puter','gemini','groq','openrouter'].map(p=>{
+  const it=avail.filter(c=>c.provider===p);if(!it.length)return null;
+  return h('div',{class:'pool'},h('h4',{text:R.PROV[p].name+(R.Keys.has({provider:p})?'':' · brak klucza')}),
+   ...it.map(c=>h('button',{type:'button',class:'mrow',on:{click:()=>use(c)}},h('div',{class:'row2'},h('b',{text:c.name}),h('span',{class:'badge',text:TIER[c.tier]}),h('span',{class:'badge '+planCls(c),text:R.planLabel(c)})),h('small',{text:c.model}),h('small',{class:'lim',text:'Limity: '+R.limitText(c)+' (nieweryfikowane)'}))));
+ }).filter(Boolean);
+ const cp=h('select',{id:'cProv'},...['gemini','groq','openrouter','puter'].map(p=>h('option',{value:p,text:R.PROV[p].name})));
+ sheet(h('h2',{text:mode==='replace'?'Wymień: '+mm.name:'Włącz nowy model'}),
+  h('p',{class:'note',text:(mode==='replace'?'Nowy model zajmie to samo miejsce w '+teamName+' (rodzaj i priorytet bez zmian), a jego licznik zacznie od zera. ':'Model trafi do tej samej puli: '+teamName+'. ')+'Pokazuję tylko modele, których nie ma jeszcze w żadnym zespole.'}),
+  ...groups,
+  h('div',{class:'pool'},h('h4',{text:'Własny model'}),cp,h('input',{id:'cModel',placeholder:'Nazwa modelu u dostawcy, np. llama-3.1-8b-instant'}),h('div',{style:'height:8px'}),h('input',{id:'cName',placeholder:'Nazwa w aplikacji (opcjonalnie)'}),
+   h('div',{class:'row',style:'margin-top:10px'},h('button',{type:'button',class:'btn p',text:mode==='replace'?'Wymień na własny':'Dodaj własny',on:{click:()=>{
+    const model=$('cModel').value.trim();if(!model)return toast('Wpisz nazwę modelu.');
+    if(R.inUse(cp.value,model))return toast('Ten model jest już w jednym z zespołów.');
+    use({provider:cp.value,name:$('cName').value.trim()||model,model,tier:'cheap'})}}}))),
+  h('div',{class:'row'},h('button',{type:'button',class:'btn',text:'Zamknij',on:{click:closeSheet}})));
 }
 function tokensPanel(){
  const s=R.Stats.data,tot=s.total.in+s.total.out;
  const rows=(obj,label)=>Object.entries(obj).map(([k,v])=>({k,t:v.in+v.out,v})).sort((a,b)=>b.t-a.t).slice(0,6).map(x=>h('div',{class:'trow'},h('div',{class:'row2'},h('span',{text:label(x.k)}),h('small',{text:fmtN(x.t)+' tok. · '+x.v.calls+'×'})),h('div',{class:'bar'},h('i',{style:'width:'+Math.round(x.t/Math.max(1,tot)*100)+'%'}))));
- if(!tot)return h('div',{class:'pool'},h('h3',{text:'Zużycie tokenów'}),h('p',{class:'note',text:'Brak danych – licznik ruszy po pierwszym poleceniu.'}));
+ if(!tot)return h('div',{class:'pool'},h('h3',{text:'Zużycie tokenów'}),h('p',{class:'note',text:'Brak danych – licznik ruszy po pierwszym poleceniu. Pamięć podręczna: '+((s.cache&&s.cache.hits)||0)+' trafień.'}));
  const top=Object.entries(s.kind).sort((a,b)=>(b[1].in+b[1].out)-(a[1].in+a[1].out))[0];
  return h('div',{class:'pool'},h('h3',{text:'Zużycie tokenów'}),
-  h('p',{class:'note',text:'Razem '+fmtN(tot)+' (wejście '+fmtN(s.total.in)+', wyjście '+fmtN(s.total.out)+') w '+s.total.calls+' zapytaniach. Najwięcej zużywa: '+kindLabel(top[0])+'. Reguły ról załadowane '+s.rules+'×. Liczby są przybliżone, gdy dostawca nie podaje tokenów.'}),
+  h('p',{class:'note',text:'Razem '+fmtN(tot)+' (wejście '+fmtN(s.total.in)+', wyjście '+fmtN(s.total.out)+') w '+s.total.calls+' zapytaniach. Najwięcej zużywa: '+kindLabel(top[0])+'. Reguły ról załadowane '+s.rules+'×. Pamięć podręczna: '+((s.cache&&s.cache.hits)||0)+' trafień, oszczędzone ok. '+fmtN((s.cache&&s.cache.saved)||0)+' tok. Liczby są przybliżone, gdy dostawca nie podaje tokenów.'}),
   h('h4',{text:'Wg zadań'}),...rows(s.kind,kindLabel),h('h4',{text:'Wg modeli'}),...rows(s.model,id=>R.CFG.models.find(m=>m.id===id)?.name||id));
 }
 function stateMd(){
@@ -215,10 +260,14 @@ function renderModels(m){
  if(man)man.addEventListener('change',()=>{R.CFG.manualModel=man.value;R.saveCfg()});
  const cb=h('input',{type:'checkbox',id:'strongHard',style:'width:auto;min-height:0'});cb.checked=R.CFG.strongOnlyHard!==false;
  cb.addEventListener('change',()=>{R.CFG.strongOnlyHard=cb.checked;R.saveCfg()});
+ const cc=h('input',{type:'checkbox',id:'cacheOn',style:'width:auto;min-height:0'});cc.checked=R.CFG.cacheOn!==false;
+ cc.addEventListener('change',()=>{R.CFG.cacheOn=cc.checked;R.saveCfg()});
  const pool=(p,t,n)=>h('div',{class:'pool'},h('h3',{text:t}),h('p',{class:'note',text:n}),...R.models(p).map(modelRow));
  m.replaceChildren(
   h('div',{class:'pool'},h('h3',{text:'Wybór modelu'}),strat,man,h('label',{class:'chk'},cb,' Mocny model tylko przy trudnych decyzjach (architektura, wybór technologii), resztę robi tani'),
-   h('p',{class:'note',text:'Margines bezpieczeństwa: '+Math.round(R.CFG.safetyMargin*100)+'% limitu. Reset dobowy liczony osobno dla każdego modelu.'})),
+   h('p',{class:'note',text:'Margines bezpieczeństwa: '+Math.round(R.CFG.safetyMargin*100)+'% limitu. Reset dobowy liczony osobno dla każdego modelu.'}),
+   h('label',{class:'chk'},cc,' Pamięć podręczna: to samo lub bardzo podobne polecenie dostaje zapisaną odpowiedź (0 tokenów, ważna 24 h, dopóki stan projektu się nie zmieni)'),
+   h('div',{class:'row'},h('button',{type:'button',class:'btn sm',text:'Wyczyść pamięć podręczną ('+lsGet('cache2',[]).length+')',on:{click:()=>{lsSet('cache2',[]);renderMain();toast('Pamięć podręczna wyczyszczona.')}}}))),
   pool('main','Główny zespół','Planuje, decyduje i zatwierdza wyniki.'),
   pool('backup','Zespół zapasowy','Osobne modele. Równolegle robią drobne części: szkice, podsumowania, testy QA, warianty kodu.'),
   tokensPanel(),
@@ -238,12 +287,16 @@ function modelSheet(mm){
   h('label',{for:'mPri',text:'Priorytet (mniejszy = wcześniej)'}),num('mPri',mm.priority,'1'),
   h('label',{text:'Limity (puste = bez limitu)'}),
   h('div',{class:'seg'},num('mRpm',mm.limits.rpm,'zapytań/min'),num('mRpd',mm.limits.rpd,'zapytań/dzień'),num('mTpm',mm.limits.tpm,'tokenów/min'),num('mTpd',mm.limits.tpd,'tokenów/dzień')),
+  h('label',{for:'mW',text:'Waga (rozkładanie ruchu, strategia „Wagi”; domyślnie 1)'}),num('mW',mm.weight||1,'1'),
+  h('label',{for:'mSk',text:'Pasuje do projektów (kod, tekst, ux, research)'}),h('input',{id:'mSk',value:(mm.skills||R.ALLSK).join(', ')}),
+  h('label',{text:'Plan'}),sel('mPlan',[['auto','Wykryj automatycznie'],['free','Darmowy'],['paid','Płatny'],['unknown','Nie wiem']],mm.plan||'auto'),
   h('label',{text:'Reset dobowy'}),sel('mReset',[['utc','00:00 UTC'],['pt','00:00 czasu Pacyfiku']],mm.reset),
   h('label',{class:'chk'},cb,' Włączony'),
   h('div',{class:'row',style:'margin-top:14px'},
    h('button',{type:'button',class:'btn p',text:'Zapisz',on:{click:()=>{
     mm.pool=$('mPool').value;mm.tier=$('mTier').value;mm.model=$('mModel').value.trim()||mm.model;mm.priority=val('mPri')??mm.priority;
-    mm.limits={rpm:val('mRpm'),rpd:val('mRpd'),tpm:val('mTpm'),tpd:val('mTpd')};mm.reset=$('mReset').value;mm.enabled=cb.checked;mm.verified=true;
+    mm.limits={rpm:val('mRpm'),rpd:val('mRpd'),tpm:val('mTpm'),tpd:val('mTpd')};mm.reset=$('mReset').value;mm.plan=$('mPlan').value;mm.enabled=cb.checked;mm.manualOff=!cb.checked;mm.verified=true;mm.weight=Math.max(0.1,val('mW')||1);{const sk=$('mSk').value.toLowerCase().split(/[\s,;]+/).filter(x=>KINDS.includes(x));mm.skills=sk.length?sk:R.ALLSK.slice()}
+    
     R.saveCfg();closeSheet();renderMain()}}}),
    h('button',{type:'button',class:'btn',text:'Zamknij',on:{click:closeSheet}})));
 }
@@ -305,9 +358,9 @@ ${context()}
 
 NOWE POLECENIE OD MARCINA: ${text}
 
-PM rozumie cel i rozdziela pracę. Zwykłe polecenie: odpowiada 0–3 wybranych agentów (tylko potrzebni, QA na końcu). DUŻE polecenie (≥3 niezależne kroki): podaj "stages" (3–5 etapów, po jednym agencie) i zostaw "agents" puste – etapy uruchamiane są osobno, każdy ze świeżym kontekstem.${backup?'\nDrobne części pracy (szkice, podsumowania, testy QA, warianty kodu) zleć zespołowi zapasowemu w "delegate" (maks. 3), sam ich nie rób.':''}
+PM rozumie cel i rozdziela pracę oraz ocenia rodzaj projektu ("kind": kod, tekst, ux albo research). Zwykłe polecenie: odpowiada 0–3 wybranych agentów (tylko potrzebni, QA na końcu). DUŻE polecenie (≥3 niezależne kroki): podaj "stages" (3–5 etapów, po jednym agencie) i zostaw "agents" puste – etapy uruchamiane są osobno, każdy ze świeżym kontekstem.${backup?'\nDrobne części pracy (szkice, podsumowania, testy QA, warianty kodu) zleć zespołowi zapasowemu w "delegate" (maks. 3), sam ich nie rób.':''}
 Zwróć WYŁĄCZNIE JSON:
-{"pm":{"reply":"...","newTasks":[{"title":"...","agent":"arch|ux|fe|be|qa|pm"}],"state":{"goal":"1 zdanie","decisions":["..."],"changes":[],"next":"..."},"stages":[{"title":"...","agent":"arch","task":"..."}]},"agents":[${AGJSON}]${backup?',"delegate":[{"for":"fe","kind":"szkic|podsumowanie|qa|wariant","task":"..."}]':''}}
+{"pm":{"reply":"...","kind":"kod|tekst|ux|research","newTasks":[{"title":"...","agent":"arch|ux|fe|be|qa|pm"}],"state":{"goal":"1 zdanie","decisions":["..."],"changes":[],"next":"..."},"stages":[{"title":"...","agent":"arch","task":"..."}]},"agents":[${AGJSON}]${backup?',"delegate":[{"for":"fe","kind":"szkic|podsumowanie|qa|wariant","task":"..."}]':''}}
 Nie dubluj zadań; agent kończący zadanie daje "review", QA daje "done" albo "doing".`;
 }
 function agentPrompt(a,text){
@@ -344,8 +397,65 @@ function apply(aid,r,via,extra=[]){
  persist();
 }
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-const isHard=(text,target)=>target==='arch'||/architekt|decyzj|wybór technolog|bezpiecze|model danych|strategi|kompromis/i.test(text);
-const ropt=(kind,hard)=>({signal:S.ctrl.signal,hard,kind,onModel:m=>{S.via=m.name;renderMain()}});
+const KINDS=['kod','tekst','ux','research'],KL={kod:'kod',tekst:'tekst',ux:'UX/projekt ekranów',research:'research'};
+const guessKind=t=>/ekran|\bux\b|\bui\b|układ|interfejs/i.test(t)?'ux':/research|zbadaj|porównaj|analiz|rynek|konkuren/i.test(t)?'research':/artyku|tekst|opis|post\b|mail|przepis|treść|książk/i.test(t)?'tekst':'kod';
+/* ocena trudności: łatwe -> tani model, trudne -> mocny */
+function rate(text,target){
+ let sc=target==='arch'?2:0;
+ if(/architekt|decyzj|wybór technolog|bezpiecze|model danych|strategi|kompromis|optymaliz|migrac|skalowal/i.test(text))sc+=2;
+ if(text.length>400)sc++;
+ if(text.split(/[\n;]|\d+[.)]\s/).filter(x=>x.trim().length>3).length>=4)sc++;
+ return{score:sc,hard:sc>=2};
+}
+function autoEnable(kind){
+ const on=[];
+ for(const m of R.CFG.models){if(m.pool!=='main'||m.enabled||m.manualOff||!R.Keys.has(m))continue;if((m.skills||R.ALLSK).includes(kind)){m.enabled=true;on.push(m.name)}}
+ if(on.length)R.saveCfg();return on;
+}
+const totTok=()=>{const t=R.Stats.data.total;return t.in+t.out};
+const weak=t=>{const x=String(t||'').trim();return x.length<15||/nie wiem|nie mogę|nie jestem pewn/i.test(x)||!parseJSON(x)};
+/* kaskada: najpierw tani, mocny poprawia tylko słaby wynik */
+async function askCascade(pool,prompt,opt){
+ const res=await R.Router.route(pool,prompt,opt);
+ if(opt.hard||R.CFG.strongOnlyHard===false||(res.model.tier||'cheap')==='strong'||!weak(res.text)||!R.hasStrong(pool))return res;
+ const r2=await R.Router.route(pool,prompt+'\n\nPoprzednia odpowiedź była słaba lub niepoprawna ("'+String(res.text).slice(0,300)+'"). Odpowiedz poprawnie.',Object.assign({},opt,{hard:true,kind:(opt.kind||'inne')+'+cascade'}));
+ r2.cascade=res.model.name;return r2;
+}
+const nts=(res,...x)=>[...x.filter(Boolean),...(res.cascade?['Kaskada: '+res.cascade+' dał słaby wynik, poprawił '+res.model.name]:[])];
+/* pamięć podręczna */
+const norm=t=>String(t).toLowerCase().replace(/[^a-ząćęłńóśźż0-9 ]+/g,' ').split(/\s+/).filter(Boolean);
+const jac=(a,b)=>{const A=new Set(a),B=new Set(b);let i=0;for(const x of A)if(B.has(x))i++;return i/(A.size+B.size-i||1)};
+const ctxSig=()=>{const d=D();return d.tasks.length+'/'+d.tasks.filter(t=>t.status==='done').length+'/'+d.arts.length+'/'+((d.state&&d.state.next)||'')};
+function cacheFind(text,target){
+ if(R.CFG.cacheOn===false)return null;
+ const tk=norm(text),now=Date.now(),sg=ctxSig();
+ return lsGet('cache2',[]).find(e=>e.p===S.cur&&e.t===target&&now-e.ts<864e5&&e.sig===sg&&(tk.length<4?e.n.join(' ')===tk.join(' '):jac(tk,e.n)>=.85))||null;
+}
+function cacheSave(text,target,n0,tok0){
+ if(R.CFG.cacheOn===false)return;
+ const ms=D().msgs.slice(n0).filter(m=>m.a!=='sys'&&m.a!=='user');if(!ms.length)return;
+ const n=norm(text);let c=lsGet('cache2',[]).filter(e=>!(e.p===S.cur&&e.t===target&&e.n.join(' ')===n.join(' ')));
+ c.unshift({p:S.cur,t:target,n,sig:ctxSig(),ts:Date.now(),tok:Math.max(0,totTok()-tok0),msgs:ms.map(m=>({a:m.a,t:m.t,art:m.art}))});
+ lsSet('cache2',c.slice(0,40));
+}
+function replayCache(e){
+ const d=D();
+ e.msgs.forEach((m,i)=>d.msgs.push({a:m.a,t:m.t,ts:Date.now(),via:'pamięć podręczna',notes:i?[]:['Z pamięci: 0 tokenów'+(e.tok?' (oszczędność ok. '+fmtN(e.tok)+' tok.)':'')],art:m.art&&d.arts.some(a=>a.id===m.art.id)?m.art:undefined}));
+ R.Stats.cacheHit(e.tok);persist();
+}
+/* kolejka z ponowieniem */
+function enqueue(text,target,at){
+ const d=D();d.queue=d.queue||[];d.queue.push({id:'Q'+Date.now().toString(36),text,target,resetAt:at,ts:Date.now()});
+ d.msgs.push({a:'sys',t:'Limit wyczerpany. Zadanie czeka w kolejce do '+tm(at)+' i ruszy samo.',ts:Date.now()});persist();
+}
+function drainQueue(force){
+ const d=D(),q=d.queue||[];if(!q.length)return;
+ if(S.busy){if(force===true)toast('Zespół jeszcze pracuje.');return}
+ if(!R.ready('main')){if(force===true)toast('Limit jeszcze nie wrócił.');return}
+ const it=q[0];d.queue=q.slice(1);persist();run(it.text,it.target,{resume:true});
+}
+setInterval(drainQueue,8000);
+const ropt=(kind,hard)=>({signal:S.ctrl.signal,hard,kind,pk:D().kind||S.pk,onModel:m=>{S.via=m.name;renderMain()}});
 function failMsg(e){
  if(S.ctrl&&S.ctrl.signal.aborted)toast('Zatrzymano.');
  else D().msgs.push({a:'pm',t:'Nie udało się uzyskać odpowiedzi. '+(e.msg||e.message||''),ts:Date.now(),notes:['Sprawdź zakładkę Modele i ⚙']});
@@ -354,14 +464,14 @@ async function runStage(){
  const st=stOf(),sg=st.stages.find(s=>!s.done);if(!sg)return;
  const idx=st.stages.indexOf(sg)+1,n=st.stages.length;
  S.working=sg.agent;renderMain();
- const res=await R.Router.route('main',agentPrompt(AGM[sg.agent],`ETAP ${sg.id} (${idx}/${n}): ${sg.title}. ${sg.task}`),ropt('stage:'+sg.id,sg.agent==='arch'));
+ const res=await askCascade('main',agentPrompt(AGM[sg.agent],`ETAP ${sg.id} (${idx}/${n}): ${sg.title}. ${sg.task}`),ropt('stage:'+sg.id,sg.agent==='arch'));
  S.working=null;sg.done=true;
- apply(sg.agent,parseJSON(res.text)||{reply:res.text},res.model.name,['Etap '+sg.id+' gotowy ('+idx+'/'+n+'), stan zapisany']);
+ apply(sg.agent,parseJSON(res.text)||{reply:res.text},res.model.name,nts(res,'Etap '+sg.id+' gotowy ('+idx+'/'+n+'), stan zapisany'));
  mergeState({next:idx<n?'Etap '+st.stages[idx].id+': '+st.stages[idx].title:'Wszystkie etapy gotowe – odbiór przez QA.'});
  persist();
 }
 async function runStageUI(){
- S.ctrl=new AbortController();setBusy(true);
+ S.ctrl=new AbortController();setBusy(true);S.pk=guessKind(stOf().goal||'');
  try{await runStage()}catch(e){S.working=null;failMsg(e)}finally{S.working=null;S.via=null;setBusy(false);renderMain()}
 }
 async function runDelegates(list){
@@ -371,7 +481,7 @@ async function runDelegates(list){
  $('status').textContent='';
  const ok=[];
  for(const {x,r,e} of res){
-  if(e){if(!S.ctrl.signal.aborted)d.msgs.push({a:'helper',t:'Pomocnik nie zdołał wykonać zadania: '+x.task+'. '+(e.msg||e.message||''),ts:Date.now(),notes:['Zadanie wraca do głównego zespołu']});continue}
+  if(e){S.cacheable=false;if(!S.ctrl.signal.aborted)d.msgs.push({a:'helper',t:'Pomocnik nie zdołał wykonać zadania: '+x.task+'. '+(e.msg||e.message||''),ts:Date.now(),notes:['Zadanie wraca do głównego zespołu']});continue}
   const j=parseJSON(r.text)||{summary:r.text.slice(0,200),title:'Wynik pomocnika',content:r.text};
   const art={id:'A'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),title:String(j.title||'Wynik pomocnika').slice(0,120),type:'szkic',lang:'',content:String(j.content||j.summary||'').slice(0,60000),agent:'helper',ts:Date.now(),draft:true};
   d.arts.unshift(art);
@@ -391,25 +501,36 @@ async function runDelegates(list){
   persist();
  }
 }
-async function run(text,target){
+async function run(text,target,opt={}){
  S.ctrl=new AbortController();setBusy(true);
- D().msgs.push({a:'user',t:text,ts:Date.now()});persist();
+ const d0=D();
+ if(opt.resume)d0.msgs.push({a:'sys',t:'Limit wrócił – uruchamiam zadanie z kolejki.',ts:Date.now()});
+ else d0.msgs.push({a:'user',t:text,ts:Date.now()});
+ persist();
+ const n0=d0.msgs.length,tok0=totTok(),rt=rate(text,target),hard=rt.hard;
+ const dn=R.CFG.strongOnlyHard===false?'':'Trudność: '+(hard?'trudne → mocny model':'łatwe → tani model');
+ S.pk=guessKind(text);S.cacheable=true;S.queueable=true;
  S.working=target==='team'?'team':target;renderMain();
- const hard=isHard(text,target);
- try{
+ let ok=false,hit=null;
+ const body=async()=>{
   if(target!=='team'){
-   const res=await R.Router.route('main',agentPrompt(AGM[target],text),ropt('agent:'+target,hard));
-   S.working=null;apply(target,parseJSON(res.text)||{reply:res.text},res.model.name);return;
+   const res=await askCascade('main',agentPrompt(AGM[target],text),ropt('agent:'+target,hard));
+   S.working=null;S.queueable=false;apply(target,parseJSON(res.text)||{reply:res.text},res.model.name,nts(res,dn));return;
   }
   const backup=R.available('backup').length>0;
-  const res=await R.Router.route('main',teamPrompt(text,backup),ropt('team',hard));
-  S.working=null;
+  const res=await askCascade('main',teamPrompt(text,backup),ropt('team',hard));
+  S.working=null;S.queueable=false;
   const r=parseJSON(res.text);
-  if(!r){apply('pm',{reply:res.text},res.model.name);return}
+  if(!r){apply('pm',{reply:res.text},res.model.name,nts(res,dn));return}
   const pm=r.pm||{reply:r.reply||''};
-  apply('pm',pm,res.model.name);
+  apply('pm',pm,res.model.name,nts(res,dn));
+  if(KINDS.includes(pm.kind)&&D().kind!==pm.kind){
+   D().kind=pm.kind;const on=autoEnable(pm.kind);
+   D().msgs.push({a:'sys',t:'PM rozpoznał projekt jako „'+KL[pm.kind]+'”. '+(on.length?'Włączam pasujące modele: '+on.join(', ')+'.':'Pasujące modele są już włączone.'),ts:Date.now()});persist();
+  }
   const stages=Array.isArray(pm.stages)?pm.stages.filter(s=>s&&s.title):[];
   if(stages.length>=2){
+   S.cacheable=false;
    setStages(stages);const n=stOf().stages.length;
    D().msgs.push({a:'pm',t:'To duże zadanie, więc dzielę je na '+n+' etapy. Każdy rusza osobno ze świeżym kontekstem i zapisanym stanem – to oszczędza limit.',ts:Date.now(),via:res.model.name,notes:stOf().stages.map(s=>s.id+': '+s.title)});
    persist();await runStage();return;
@@ -418,8 +539,19 @@ async function run(text,target){
    S.working=x.agent;renderMain();await wait(450);S.working=null;apply(x.agent,x,res.model.name);
   }
   if(backup&&Array.isArray(r.delegate))await runDelegates(r.delegate);
- }catch(e){S.working=null;failMsg(e)}
- finally{S.working=null;S.via=null;setBusy(false);renderMain()}
+ };
+ try{
+  hit=opt.resume?null:cacheFind(text,target);
+  if(hit){S.working=null;replayCache(hit)}
+  else{await body();ok=true}
+ }catch(e){
+  S.working=null;S.cacheable=false;
+  if(e.code==='no_candidates'&&e.resetAt>0&&S.queueable&&!S.ctrl.signal.aborted)enqueue(text,target,e.resetAt);
+  else failMsg(e);
+ }finally{
+  if(ok&&S.cacheable&&!hit)cacheSave(text,target,n0,tok0);
+  S.working=null;S.via=null;setBusy(false);renderMain();
+ }
 }
 function setBusy(b){const s=$('send');s.textContent=b?'Stop':'Wyślij';s.classList.toggle('stop',b);S.busy=b}
 
@@ -445,7 +577,12 @@ $('msg').addEventListener('focus',()=>{if(S.tab==='chat')setFocus(true)});
 $('composer').addEventListener('focusout',()=>setTimeout(()=>{if(!$('composer').contains(document.activeElement))setFocus(false)},150));
 $('fold').addEventListener('click',()=>{$('msg').blur();setFocus(false)});
 R.Notifier.on((t,d)=>{
- if(t==='switch')toast('Przełączono ('+(d.pool==='main'?'zespół':'zapas')+'): '+d.to.name);
+ if(t==='switch'){
+  if(d.pool==='main'&&S.busy&&d.from&&(R.Cool.until(d.from.id)||R.Limiter.check(d.from,800).length)){
+   D().msgs.push({a:'sys',t:d.from.name+' nie może już pracować (limit lub przerwa), przejmuje '+d.to.name+' z pełnym stanem projektu.',ts:Date.now()});renderMain();
+  }else toast('Przełączono ('+(d.pool==='main'?'zespół':'zapas')+'): '+d.to.name);
+ }
+ else if(t==='rotate')toast(d.model.name+': limit klucza, przełączam na kolejny klucz (to samo konto)');
  else if(t==='cooldown')toast(d.model.name+': limit, przerwa '+d.seconds+' s');
  else if(t==='error'&&d.bad)toast(d.model.name+': zły klucz lub brak dostępu');
  else if(t==='used'&&S.tab==='models')renderMain();
