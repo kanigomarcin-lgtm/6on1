@@ -35,7 +35,7 @@ const DEFAULT_MODELS=[
 ];
 const ALLSK=['kod','tekst','ux','research'];
 const SK={'puter-claude':ALLSK,'gemini-flash':['tekst','research','ux'],'gemini-lite':['tekst','research'],'groq-gpt-oss-120b':['kod','research'],'groq-gpt-oss-20b':['kod'],'or-free':['tekst'],'mistral-small':['tekst','research','kod'],'mistral-large':ALLSK,'hf-llama-8b':['tekst']};
-const DEMO_LIMITS={'puter-claude':L(null,3,null,null),'gemini-flash':L(null,5,null,null),'gemini-lite':L(null,6,null,null),'groq-gpt-oss-120b':L(null,6,null,null),'groq-gpt-oss-20b':L(null,6,null,null),'or-free':L(null,4,null,null),'mistral-small':L(null,6,null,null),'mistral-large':L(null,3,null,null),'hf-llama-8b':L(null,4,null,null)};
+const DEMO_LIMITS={'puter-claude':L(null,8,null,null),'gemini-flash':L(null,5,null,null),'gemini-lite':L(null,6,null,null),'groq-gpt-oss-120b':L(null,6,null,null),'groq-gpt-oss-20b':L(null,6,null,null),'or-free':L(null,4,null,null),'mistral-small':L(null,6,null,null),'mistral-large':L(null,3,null,null),'hf-llama-8b':L(null,4,null,null)};
 const CFG=(()=>{
  const o=get('cfg2',{});
  const old=get('cfg',{});
@@ -79,7 +79,7 @@ function limitText(m){
 /* ---------- katalog znanych modeli + wymiana / dodawanie ---------- */
 const C=(provider,name,model,tier,limits,reset)=>({provider,name,model,tier,limits:limits||L(null,null,null,null),reset:reset||'utc'});
 const CATALOG=[
- C('puter','Claude Sonnet (Puter)','claude-sonnet-5-5','strong'),C('puter','Claude Haiku (Puter)','claude-haiku-5-5','cheap'),C('puter','Claude Opus (Puter)','claude-opus-5-5','strong'),
+ C('puter','Claude Sonnet (Puter)','claude-sonnet-5-5','strong'),C('puter','Claude Sonnet 5.6 (Puter)','claude-sonnet-5-6','strong'),C('puter','Claude Haiku (Puter)','claude-haiku-5-5','cheap'),C('puter','Claude Opus (Puter)','claude-opus-5-5','strong'),
  C('gemini','Gemini Flash (najnowszy)','gemini-flash-latest','cheap',L(5,20,null,null),'pt'),C('gemini','Gemini 3.8 Flash','gemini-3.8-flash','cheap',L(5,20,null,null),'pt'),
  C('gemini','Gemini 3.6 Flash','gemini-3.6-flash','cheap',L(5,20,null,null),'pt'),C('gemini','Gemini 3.5 Flash-Lite','gemini-3.5-flash-lite','cheap',L(5,20,null,null),'pt'),
  C('groq','Groq GPT-OSS 120B','openai/gpt-oss-120b','cheap',L(30,1000,null,null)),C('groq','Groq GPT-OSS 20B','openai/gpt-oss-20b','cheap',L(30,1000,null,null)),
@@ -246,7 +246,11 @@ const Providers={
   if(DEMO)return mock(m,prompt,signal);
   if(m.provider==='puter'){
    if(!puterOK())throw E(401,'niezalogowany do Puter');
-   const r=await puter.ai.chat(prompt,{model:m.model});
+   let off;const stop=new Promise((_,no)=>{if(signal)signal.addEventListener('abort',off=()=>no(new Error('przerwano')),{once:true})});
+   let r;try{r=await Promise.race([puter.ai.chat(prompt,{model:m.model}),stop])}
+   catch(e){const x=e&&e.error||e||{},t=[x.code,x.message,typeof x==='string'?x:''].filter(Boolean).join(' ')||'błąd Puter';
+    throw E(/insufficient|funds|usage.?limit|credit|quota/i.test(t)?402:Number(e&&e.status)||0,t)}
+   finally{if(off)signal.removeEventListener('abort',off)}
    if(typeof r==='string')return{text:r};
    const c=r?.message?.content;return{text:Array.isArray(c)?c.map(x=>x.text||'').join(''):String(c??r)};
   }
@@ -293,7 +297,8 @@ async function route(pool,prompt,opt={}){
    const want=opt.hard?'strong':'cheap',pref=cands.filter(c=>(c.m.tier||'cheap')===want);if(pref.length)pool2=pref;
   }
   if(opt.pk&&pool2.length){const sk=pool2.filter(c=>(c.m.skills||ALLSK).includes(opt.pk));if(sk.length)pool2=sk} // dobór do rodzaju projektu
-  const ordered=pool2.length?(Strategy[CFG.strategy]||Strategy['max-limit-first'])(pool2):[];
+  if(opt.claude){const cl=cands.filter(c=>/claude/i.test(c.m.model));if(cl.length)pool2=cl} // kierownik: prawdziwy Claude, jeśli tylko jest dostępny
+  const ordered=opt.claude&&pool2.length&&/claude/i.test(pool2[0].m.model)?pool2.slice().sort((a,b)=>a.m.priority-b.m.priority):pool2.length?(Strategy[CFG.strategy]||Strategy['max-limit-first'])(pool2):[];
   if(!ordered.length)throw noCandidates(pool,all,blocked);
   const m=ordered[0].m,res=Limiter.reserve(m,est);
   if(lastModel[pool]&&lastModel[pool]!==m.id)Notifier.emit('switch',{pool,from:CFG.models.find(x=>x.id===lastModel[pool])||null,to:m});
@@ -313,7 +318,7 @@ async function route(pool,prompt,opt={}){
    }
    tried.add(m.id);
    if(e.status===429||e.status===402||/quota|exhaust|rate.?limit|insufficient|credit/i.test(txt)){
-    const s=e.retryAfter||(e.status===402?21600:60);Cool.set(m.id,s*1000);Notifier.emit('cooldown',{model:m,seconds:s});
+    const s=e.retryAfter||(e.status===402?(m.provider==='puter'?3600:21600):60);Cool.set(m.id,s*1000);Notifier.emit('cooldown',{model:m,seconds:s});
    }else{
     Limiter.release(res);const bad=e.status===401||e.status===403;
     Cool.set(m.id,bad?36e5:3e4);Notifier.emit('error',{model:m,text:txt.slice(0,100),bad});
@@ -339,6 +344,13 @@ async function mock(m,prompt,signal){
  if(signal&&signal.aborted)throw Object.assign(new Error('abort'),{name:'AbortError'});
  if(m.id==='groq-gpt-oss-120b'&&Keys.cur('groq')==='gsk_demo_1'&&!mockHit.a){mockHit.a=1;throw E(429,'HTTP 429 rate limit',{retryAfter:30})}
  let o;
+ if(/WIADOMOŚĆ OD MARCINA/.test(prompt)){
+  const q=(prompt.match(/WIADOMOŚĆ OD MARCINA: ([^\n]+)/)||[])[1]||'',first=!mockHit.lead;
+  let a={reply:'(Pokaz) W prawdziwej wersji odpowie tu Claude, z całą bazą projektu. Twoja wiadomość: „'+q.slice(0,80)+'”.'};
+  if(/^(Prowadź projekt|Zajmij się)/.test(q)&&first){mockHit.lead=1;a={reply:'(Pokaz) Zaczynam od ustaleń. Zakładam jedno zadanie i przygotowałem zlecenie dla Froga: lista typowych usterek do pierwszego agenta.',newTasks:[{title:'Spisać, jakie systemy hotel ma dziś',agent:'claude',stage:'H1'}],stageMoves:[{id:'H1',status:'doing'}],frog:[{title:'Lista typowych usterek',text:'Wypisz 20 typowych usterek w dużym hotelu. Przy każdej podaj miejsce, dział i priorytet (niski, średni, wysoki, krytyczny). Wynik jako tabela.'}],next:'Przekazać Frogowi zlecenie F1 i wkleić wynik'}}
+  else if(/^Frog oddał/.test(q))a={reply:'(Pokaz) Wynik Froga przyjęty i zapisany w Artefaktach. Następny krok: prototyp agenta usterek.',next:'Prototyp agenta usterek na zmyślonych danych'};
+  const text=JSON.stringify(a);return{text,tokens:900}
+ }
  if(/NOWE POLECENIE OD MARCINA: test kaskady/i.test(prompt)&&(m.tier||'cheap')==='cheap'&&!/słaba lub niepoprawna/.test(prompt))return{text:'nie wiem',tokens:40};
  if(/ZADANIE POMOCNICZE/.test(prompt)){
   const kind=(prompt.match(/rodzaj: ([^)]+)\)/)||[])[1]||'szkic',task=(prompt.match(/ZADANIE POMOCNICZE \(rodzaj: [^)]*\): ([^\n]+)/)||[])[1]||'';

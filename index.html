@@ -8,7 +8,7 @@
 <link rel="icon" href="icon.svg">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>6 on 1</title>
-<meta name="claude:search" content="Aplikacja 6 on 1 z zespołem sześciu agentów AI (PM, Architekt, UX/UI, Frontend, Backend, QA), którzy naprawdę odpowiadają na polecenia i dzielą pracę. Ma czat zespołu, tablicę kanban z zadaniami i zakładkę artefaktów z planami i kodem. Ciemny, mobilny interfejs przypominający komunikator z tablicą zadań.">
+<meta name="claude:search" content="Aplikacja 6 on 1 z zespołem sześciu agentów AI (PM, Architekt, UX/UI, Frontend, Backend, QA), którzy naprawdę odpowiadają na polecenia i dzielą pracę. Ma czat z kierownikiem i zespołem, tablicę kanban, zakładkę artefaktów oraz moduł prowadzenia projektu z etapami, decyzjami, bazą wiedzy i zleceniami. Ciemny, mobilny interfejs przypominający komunikator z tablicą zadań.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -112,7 +112,7 @@ main{flex:1;overflow:auto;padding:12px 16px}
 .seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .seg button{background:var(--bg);border:1px solid var(--line);border-radius:10px;min-height:44px}
 .seg button[aria-pressed=true]{border-color:var(--acc);background:#2a1a16}
-#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 14px;font-size:14px;display:none;z-index:10;max-width:90%}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 14px;font-size:14px;display:none;z-index:10;width:max-content;max-width:90%}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 <style>
@@ -160,6 +160,24 @@ a.lnk{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .krow .btn{flex:0 0 auto;min-height:36px}
 .qbar{border-color:var(--line);flex-wrap:wrap;justify-content:flex-start}.qbar span{flex:1 0 100%}
 .steps{margin:6px 0 10px;padding-left:20px;color:var(--mute);font-size:13.5px}.steps li{margin:3px 0}
+/* moduł H 2.0 */
+nav em:empty{display:none}
+.hz{max-width:760px;margin:0 auto}.hz section{margin:0 0 20px}
+.hz h2{font:700 17px/1.2 Sora,sans-serif;margin:0 0 8px}
+.hz p{margin:0 0 10px;overflow-wrap:anywhere}
+.now{background:var(--panel);border:1px solid var(--acc);border-radius:14px;padding:14px}
+.now .big{font-size:17px;font-weight:600}
+.hc{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px}
+.hc .btn{height:auto;min-height:44px;padding:8px 12px;text-align:left}
+.hc .btn small{color:var(--ok);font-weight:500}
+.stg{display:block;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:6px;min-height:44px}
+.stg small{color:var(--mute)}.stg.cur{border-color:var(--acc)}
+.in2{margin:-2px 0 10px;padding:4px 12px 2px;border-left:2px solid var(--line)}
+.in2 ul{margin:0 0 10px;padding-left:18px}
+.hz details{border-top:1px solid var(--line);padding:4px 0}
+.hz summary{min-height:44px;display:flex;align-items:center;justify-content:space-between;font-weight:600;cursor:pointer;list-style:none}
+.hz summary::-webkit-details-marker{display:none}.hz summary small{color:var(--mute);font-weight:500}
+@media(max-width:420px){nav{margin:0 8px;gap:0}nav button{font-size:13px;flex:1 1 auto}nav em{padding:1px 5px;margin-left:2px}}
 </style>
 </head>
 <body>
@@ -173,15 +191,16 @@ a.lnk{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
  <div id="team" aria-label="Agenci"></div>
  <nav role="tablist">
   <button role="tab" data-t="chat" aria-selected="true">Czat</button>
-  <button role="tab" data-t="kanban" aria-selected="false">Kanban<em id="cntT">0</em></button>
-  <button role="tab" data-t="arts" aria-selected="false">Artefakty<em id="cntA">0</em></button>
+  <button role="tab" data-t="kanban" aria-selected="false">Kanban<em id="cntT"></em></button>
+  <button role="tab" data-t="arts" aria-selected="false">Artefakty<em id="cntA"></em></button>
   <button role="tab" data-t="models" aria-selected="false">Modele</button>
+  <button role="tab" data-t="hotel" aria-selected="false">H 2.0</button>
  </nav>
  <div id="status"></div>
  <main id="main"></main>
  <form id="composer">
   <select id="target" aria-label="Do kogo"></select>
-  <textarea id="msg" rows="1" placeholder="Polecenie dla zespołu…"></textarea>
+  <textarea id="msg" rows="1" placeholder="Napisz…" aria-label="Wiadomość"></textarea>
   <button id="fold" type="button">Zwiń</button>
   <button id="send" type="submit">Wyślij</button>
  </form>
@@ -189,7 +208,8 @@ a.lnk{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 <div id="sheet"><div class="in" id="sheetIn"></div></div>
 <div id="toast"></div>
 <script src="https://js.puter.com/v2/"></script>
-<script src="router.js"></script>
-<script src="app.js"></script>
+<script src="router.js?v=9"></script>
+<script src="hotel.js?v=9"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
