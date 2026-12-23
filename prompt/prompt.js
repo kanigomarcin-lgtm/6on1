@@ -2,36 +2,59 @@
 /* ---------- podstawy ---------- */
 const $=i=>document.getElementById(i);
 const h=(t,a={},...k)=>{const e=document.createElement(t);for(const[n,v]of Object.entries(a)){if(n==='text')e.textContent=v;else if(n==='on')for(const x in v)e.addEventListener(x,v[x]);else if(v!=null&&v!==false)e.setAttribute(n,v)}e.append(...k.filter(x=>x!=null));return e};
-const get=(k,d)=>{try{const v=localStorage.getItem('prompt6/'+k);return v?JSON.parse(v):d}catch(e){return d}};
-const set=(k,v)=>{try{localStorage.setItem('prompt6/'+k,JSON.stringify(v))}catch(e){}};
+/* ---------- logowanie: hasło szyfruje wszystko, co aplikacja zapisuje. Samo hasło nigdzie nie jest zapisane ---------- */
+const PRE='prompt6/',VAULT=PRE+'vault',ITER=6e5;
+let vault=null,chain=Promise.resolve(),queued=false; // vault: {key,salt,mem} po zalogowaniu, null bez logowania
+const get=(k,d)=>{try{const v=vault?vault.mem[k]:localStorage.getItem(PRE+k);return v?JSON.parse(v):d}catch(e){return d}};
+const set=(k,v)=>{try{if(vault){vault.mem[k]=JSON.stringify(v);seal()}else localStorage.setItem(PRE+k,JSON.stringify(v))}catch(e){}};
+const b64=b=>{let s='';for(const x of new Uint8Array(b))s+=String.fromCharCode(x);return btoa(s)},un64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+async function derive(pass,salt){
+ const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass.normalize('NFC')),'PBKDF2',false,['deriveKey']);
+ return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:ITER},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+async function pack(v){const iv=crypto.getRandomValues(new Uint8Array(12)),ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},v.key,new TextEncoder().encode(JSON.stringify(v.mem)));return JSON.stringify({salt:b64(v.salt),iv:b64(iv),ct:b64(ct)})}
+function seal(){if(queued)return;queued=true;chain=chain.then(async()=>{queued=false;const v=vault;if(!v)return;const t=await pack(v);if(vault===v)localStorage.setItem(VAULT,t)}).catch(()=>{})}
+async function unlock(pass){ // złe hasło kończy się błędem, bo AES-GCM sprawdza całość
+ const o=JSON.parse(localStorage.getItem(VAULT)),salt=un64(o.salt),key=await derive(pass,salt);
+ const mem=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(o.iv)},key,un64(o.ct))));
+ vault={key,salt,mem};
+}
+const plain=()=>Object.keys(localStorage).filter(k=>k.startsWith(PRE)&&k!==VAULT);
+async function loginOn(pass){
+ const salt=crypto.getRandomValues(new Uint8Array(16)),key=await derive(pass,salt),mem={};
+ for(const k of plain())mem[k.slice(PRE.length)]=localStorage.getItem(k);
+ const v={key,salt,mem};localStorage.setItem(VAULT,await pack(v));vault=v;for(const k of plain())localStorage.removeItem(k);seal();
+}
+function loginOff(){const m=vault.mem;vault=null;for(const k in m)localStorage.setItem(PRE+k,m[k]);localStorage.removeItem(VAULT)}
+const logout=()=>chain.then(()=>location.reload());
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 let tt;const toast=t=>{$('toast').textContent=t;$('toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('toast').classList.remove('on'),2600)};
+function app(){
 // Prawdziwe AI działa tylko na własnej stronie. Wszędzie indziej jest pokaz.
 const LIVE=/(^|\.)github\.io$/.test(location.hostname)||/[?&]live\b/.test(location.search);
 
 /* ---------- zespół i modele ---------- */
 const TEAM=[['kier','Kierownik','KI','#ff6b4a'],['tekst','Tekst','TE','#7aa2ff'],['obraz','Obraz','OB','#ff7ab6'],['produkt','Produkt','PR','#4fd1c5'],['kontr','Kontroler','KO','#9ae66e'],['zapas','Zapas','ZA','#b69cff']];
 const KINDS={auto:'Dobierz sam',tekst:'Tekst',obraz:'Obraz',produkt:'Produkt i jedzenie'};
-// Tylko darmowe modele. rpm/rpd to ostrożne limity z 6 on 1 v9, dostawca może je zmienić.
+// Tylko darmowe modele. rpm/rpd: limity dostawców z 23.12.2026, mogą się zmienić. p:'free' działa bez klucza i konta, zawsze na końcu.
 const MODELS=[
  {id:'gemini',p:'gemini',name:'Gemini Flash',model:'gemini-flash-latest',rpm:5,rpd:20,good:['tekst','obraz','produkt']},
- {id:'mistral',p:'mistral',name:'Mistral Small',model:'mistral-small-latest',rpm:60,rpd:null,good:['tekst']},
- {id:'groq120',p:'groq',name:'Groq GPT-OSS 120B',model:'openai/gpt-oss-120b',rpm:30,rpd:1000,good:['kontr','obraz']},
- {id:'groq20',p:'groq',name:'Groq GPT-OSS 20B',model:'openai/gpt-oss-20b',rpm:30,rpd:1000,good:['kontr']},
+ {id:'groq120',p:'groq',name:'Groq GPT-OSS 120B',model:'openai/gpt-oss-120b',rpm:10,rpd:100,good:['kontr','obraz','tekst']},
+ {id:'groq20',p:'groq',name:'Groq GPT-OSS 20B',model:'openai/gpt-oss-20b',rpm:10,rpd:100,good:['kontr']},
  {id:'lite',p:'gemini',name:'Gemini Flash-Lite',model:'gemini-3.5-flash-lite',rpm:5,rpd:20,good:[]},
- {id:'or',p:'openrouter',name:'OpenRouter Free',model:'openrouter/free',rpm:20,rpd:50,good:[]}];
+ {id:'qwen',p:'groq',name:'Groq Qwen',model:'qwen/qwen3.8-27b',rpm:10,rpd:100,good:[]},
+ {id:'free',p:'free',name:'AI bez klucza',model:'openai',rpm:1,rpd:100,good:[]}];
 const PROV={
  gemini:{name:'Gemini',link:'https://aistudio.google.com/apikey',re:/^(AIza[\w-]{30,}|AQ\.[\w.-]{20,})$/,tip:'Wybierz projekt Google bez włączonych płatności, wtedy jest za darmo.'},
- groq:{name:'Groq',link:'https://console.groq.com/keys',re:/^gsk_\w{20,}$/,tip:'Darmowe konto wystarczy.'},
- openrouter:{name:'OpenRouter',link:'https://openrouter.ai/keys',re:/^sk-or-[\w-]{20,}$/,tip:'Darmowe konto wystarczy. Nie doładowuj środków.'},
- mistral:{name:'Mistral',link:'https://console.mistral.ai/api-keys',re:/^[A-Za-z0-9]{32}$/,tip:'Wybierz darmowy plan Experiment. Może poprosić o numer telefonu.'}};
+ groq:{name:'Groq',link:'https://console.groq.com/keys',re:/^gsk_\w{20,}$/,tip:'Darmowe konto wystarczy.'}};
 const keys=LIVE?get('keys',{}):{},bad=LIVE?get('bad',{}):{};
+if(LIVE&&keys.openrouter){delete keys.openrouter;set('keys',keys)} // odłączony na prośbę Marcina
 const use=LIVE?get('use',{}):{},cool={};
 const DEMO_RPD=2;
 const today=()=>new Date().toLocaleDateString('sv');
 const usage=m=>{const u=use[m.id];return u&&u.d===today()?u:(use[m.id]={d:today(),n:0,t:[]})};
 function status(m){
- if(LIVE&&(!keys[m.p]||bad[m.p]))return{ok:false,t:'brak klucza'};
+ if(LIVE&&m.p!=='free'&&(!keys[m.p]||bad[m.p]))return{ok:false,t:'brak klucza'};
  if((cool[m.id]||0)>Date.now())return{ok:false,t:'przerwa '+Math.ceil((cool[m.id]-Date.now())/1000)+' s'};
  const u=usage(m),max=LIVE?m.rpd:DEMO_RPD;
  if(max!=null&&u.n>=max)return{ok:false,t:'limit do jutra'};
@@ -97,14 +120,15 @@ function clean(k,j){ // kod sprawdza kształt odpowiedzi, sam prompt tego nie gw
  return{prompt_en,unikaj_en:str(j.unikaj_en),proporcje:/^\d{1,2}:\d{1,2}$/.test(str(j.proporcje))?str(j.proporcje):'1:1',styl_pl:str(j.styl_pl),uwaga:str(j.uwaga)};
 }
 async function call(m,text,signal){
- const gem=m.p==='gemini',url=gem?'https://generativelanguage.googleapis.com/v1beta/models/'+m.model+':generateContent':{groq:'https://api.groq.com/openai/v1',openrouter:'https://openrouter.ai/api/v1',mistral:'https://api.mistral.ai/v1'}[m.p]+'/chat/completions';
- const r=await fetch(url,{method:'POST',signal,headers:{'Content-Type':'application/json',...(gem?{'x-goog-api-key':keys.gemini}:{Authorization:'Bearer '+keys[m.p]})},
-  body:JSON.stringify(gem?{contents:[{role:'user',parts:[{text}]}],generationConfig:{responseMimeType:'application/json'}}:{model:m.model,messages:[{role:'user',content:text}],...(m.p==='openrouter'?{}:{response_format:{type:'json_object'}})})});
+ const gem=m.p==='gemini',url=gem?'https://generativelanguage.googleapis.com/v1beta/models/'+m.model+':generateContent':m.p==='free'?'https://text.pollinations.ai/openai':'https://api.groq.com/openai/v1/chat/completions';
+ const r=await fetch(url,{method:'POST',signal,headers:{'Content-Type':'application/json',...(gem?{'x-goog-api-key':keys.gemini}:m.p==='free'?{}:{Authorization:'Bearer '+keys[m.p]})},
+  body:JSON.stringify(gem?{contents:[{role:'user',parts:[{text}]}],generationConfig:{responseMimeType:'application/json'}}:{model:m.model,messages:[{role:'user',content:text}],...(m.p==='free'?{}:{response_format:{type:'json_object'}}),...(m.id==='qwen'?{reasoning_format:'hidden'}:{})})});
  if(!r.ok)throw err(r.status,'błąd '+r.status,Number(r.headers.get('retry-after'))||0);
  const j=await r.json();
  return gem?(j.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join(''):j.choices?.[0]?.message?.content||'';
 }
 /* Router: najpierw model dobry w tej roli, potem kolejne. Po limicie praca przechodzi dalej. */
+const anyKey=()=>Object.keys(PROV).some(has);
 async function route(role,kind,text,mock,avoid){
  const pref=m=>(m.id===avoid?2:0)+(m.good.includes(role)?0:1);
  const list=MODELS.slice().sort((a,b)=>pref(a)-pref(b));let sw=false,fail='';
@@ -118,13 +142,13 @@ async function route(role,kind,text,mock,avoid){
    let j;if(LIVE)j=parse(await call(m,text,c.signal));else{await wait(700);j=mock()}
    return{r:clean(kind,j),m};
   }catch(e){
-   sw=true;const lim=e.s===429||e.s===402,key=e.s===401||e.s===403;
+   sw=true;const lim=e.s===429||e.s===402,key=m.p!=='free'&&(e.s===401||e.s===403);
    if(!lim&&!key)fail=e.name==='AbortError'?'brak odpowiedzi':e.s===0||e.s?e.message:'brak połączenia';
    if(key){bad[m.p]=1;set('bad',bad);say('Klucz '+PROV[m.p].name+' nie działa. Wymień go w zakładce Klucze.',1)}
    if(lim||key)cool[m.id]=Date.now()+(lim?(e.ra||60):3600)*1000;
   }finally{clearTimeout(t)}
  }
- throw new Error(LIVE&&!Object.keys(keys).length?'Dodaj klucz w zakładce Klucze albo użyj „Kopiuj i otwórz AI”.':fail?'AI teraz nie odpowiada ('+fail+'). Spróbuj ponownie albo użyj „Kopiuj i otwórz AI”.':'Darmowe limity są teraz wyczerpane. Spróbuj później albo użyj „Kopiuj i otwórz AI”.');
+ throw new Error(LIVE&&!anyKey()&&!fail?'Bez klucza można zrobić jeden prompt na minutę, a dzienna pula bywa wyczerpana. Poczekaj chwilę, dodaj darmowy klucz albo użyj „Kopiuj i otwórz AI”.':fail?'AI teraz nie odpowiada ('+fail+'). Spróbuj ponownie albo użyj „Kopiuj i otwórz AI”.':'Darmowe limity są teraz wyczerpane. Spróbuj później albo użyj „Kopiuj i otwórz AI”.');
 }
 
 /* ---------- pokaz ---------- */
@@ -219,7 +243,8 @@ async function make(){
   if(S.kind==='auto'&&k!=='tekst')$('toolBox').hidden=false;
   say('Kierownik wybiera: '+KINDS[k].toLowerCase()+'.');await wait(350);
   light(k);let a=await route(k,k,ask(k,d),()=>mockFor(k,d));
-  if($('check').checked){
+  if($('check').checked&&LIVE&&!anyKey())say('Kontroler dołącza po dodaniu darmowego klucza.');
+  else if($('check').checked){
    light('kontr');
    try{const b=await route('kontr',k,askCheck(k,d,a.r),()=>({...a.r,uwaga:'Bez poprawek (pokaz)'}),a.m.id);a=b}
    catch(e){say('Kontrola pominięta, bo skończył się limit.',1)}
@@ -237,13 +262,13 @@ function drawHist(){
   l.length?h('button',{type:'button',class:'btn',text:'Wyczyść historię',on:{click:e=>{if(e.target.dataset.s){set('hist',[]);drawHist()}else{e.target.dataset.s=1;e.target.textContent='Na pewno wyczyścić?'}}}}):'');
 }
 /* ---------- klucze: rozpoznanie, sprawdzenie i zapis bez ustawień ---------- */
-const demoKeys={};let waiting=LIVE?get('waiting',''):'',clipState='',lastTry='',adding=false,note=null,saved=0; // saved: kiedy ostatnio skończył się zapis
+const demoKeys={};let waiting=LIVE&&PROV[get('waiting','')]?get('waiting',''):'',clipState='',lastTry='',adding=false,note=null,saved=0; // saved: kiedy ostatnio skończył się zapis
 
 const tell=(t,ok)=>{note={t,ok};if($('keyMsg')){$('keyMsg').textContent=t;$('keyMsg').className=ok?'ok':'bad'}else toast(t)};
 const has=p=>LIVE?!!keys[p]&&!bad[p]:!!demoKeys[p];
 function detect(text){const out={};for(const t of String(text||'').split(/[\s"'`,;=]+/))for(const p in PROV)if(PROV[p].re.test(t))out[p]=t;return out}
 async function valid(p,k){ // true: działa, liczba: odrzucony z tym kodem, null: nie da się teraz sprawdzić
- const [u,hd]={gemini:['https://generativelanguage.googleapis.com/v1beta/models?pageSize=1',{'x-goog-api-key':k}],groq:['https://api.groq.com/openai/v1/models'],openrouter:['https://openrouter.ai/api/v1/key'],mistral:['https://api.mistral.ai/v1/models']}[p];
+ const [u,hd]={gemini:['https://generativelanguage.googleapis.com/v1beta/models?pageSize=1',{'x-goog-api-key':k}],groq:['https://api.groq.com/openai/v1/models']}[p];
  try{const r=await fetch(u,{headers:hd||{Authorization:'Bearer '+k},signal:AbortSignal.timeout(15e3)});return r.ok?true:[400,401,403].includes(r.status)?r.status:null}catch(e){return null}
 }
 // as: dostawca z bieżącego kroku. Używany tylko, gdy Marcin sam wkleja klucz o nieznanym wyglądzie.
@@ -281,8 +306,8 @@ async function autoOn(){
 if(LIVE)navigator.permissions?.query({name:'clipboard-read'}).then(p=>{clipState=p.state;p.onchange=()=>{clipState=p.state;if(p.state==='granted')note={t:'Automatyczne wklejanie jest włączone.',ok:true};if(S.tab==='keys')drawKeys()};if(S.tab==='keys')drawKeys()}).catch(()=>{});
 const nextKey=()=>pickP&&!has(pickP)?pickP:Object.keys(PROV).find(p=>!has(p));let pickP='';
 function drawKeys(){
- const all=Object.keys(PROV),n=all.filter(has).length,next=nextKey(),box=$('v-keys');
- const info=h('p',{class:'note',text:n===0?'Wystarczy jeden darmowy klucz. Każdy kolejny daje większy zapas.':n===all.length?'Komplet. Gdy skończy się limit, aplikacja sama przechodzi na następny klucz.':'Możesz już pracować. Kolejny klucz daje większy zapas.'});
+ const all=Object.keys(PROV),n=all.filter(has).length,next=nextKey(),box=$('keysBox');
+ const info=h('p',{class:'note',text:n===0?'Możesz pracować bez klucza: jeden prompt na minutę. Darmowy klucz przyspiesza pracę i włącza Kontrolera.':n===all.length?'Komplet. Gdy skończy się limit, aplikacja sama przechodzi na następny klucz.':'Możesz już pracować. Kolejny klucz daje większy zapas.'});
  let step=null;
  if(next){const v=PROV[next],fix=LIVE&&bad[next];
   const go=LIVE?h('a',{class:'btn p',href:v.link,target:'_blank',rel:'noopener',text:'Otwórz '+v.name,on:{click:()=>{waiting=next;set('waiting',next);note=null}}}):h('button',{type:'button',class:'btn p',text:'Dodaj udawany klucz '+v.name,on:{click:()=>{toast('Sprawdzam klucz…');setTimeout(()=>{demoKeys[next]=1;drawKeys();toast('Dodano: '+v.name+' (pokaz)')},700)}}});
@@ -292,7 +317,8 @@ function drawKeys(){
    LIVE?h('div',{},h('label',{for:'keyIn',text:'Albo wklej tutaj klucz '+v.name}),h('input',{id:'keyIn',type:'password',autocomplete:'off',on:{input:e=>{const t=e.target.value;if(Object.keys(detect(t)).length||e.inputType==='insertFromPaste'&&t.trim().length>15)addKeys(t,false,next)}}}),h('div',{class:'row'},h('button',{type:'button',class:'btn',text:'Zapisz klucz',on:{click:()=>{const t=$('keyIn').value;if(t.trim()||Date.now()-saved>5e3)addKeys(t,false,next)}}})),h('p',{id:'keyMsg',role:'status',class:note?(note.ok?'ok':'bad'):'',style:'margin:0;font-weight:600',text:note?note.t:''})):null)}
  box.replaceChildren(h('h2',{text:'Klucze: '+n+' z '+all.length}),info,...(step?[step]:[]),
   ...all.map(p=>h('div',{class:'m'},h('div',{},h('b',{text:PROV[p].name}),has(p)?h('small',{class:'ok',text:'Dodany'}):null),has(p)?h('button',{type:'button',class:'btn','aria-label':'Usuń klucz '+PROV[p].name,text:'Usuń',on:{click:e=>{const b=e.currentTarget;if(!b.dataset.s){b.dataset.s=1;b.textContent='Na pewno usunąć?';return}if(LIVE){delete keys[p];set('keys',keys)}else delete demoKeys[p];drawKeys()}}}):h('button',{type:'button',class:'btn',disabled:p===next?'':null,'aria-label':'Dodaj klucz '+PROV[p].name,text:p===next?'Teraz':LIVE&&bad[p]?'Wymień':'Dodaj',on:{click:()=>{pickP=p;note=null;drawKeys();$('v-keys').scrollIntoView()}}}))),
-  h('p',{class:'note',style:'margin-top:14px',text:LIVE?'Klucze są zapisane tylko w tej przeglądarce. Wysyłane są wyłącznie do dostawcy, do którego należą.':'To pokaz. Nie wpisuj tu prawdziwych kluczy.'}));
+  LIVE&&keys.mistral?h('div',{class:'m'},h('div',{},h('b',{text:'Mistral'}),h('small',{text:'Nie działa już za darmo'})),h('button',{type:'button',class:'btn','aria-label':'Usuń klucz Mistral',text:'Usuń',on:{click:()=>{delete keys.mistral;set('keys',keys);drawKeys()}}})):'',
+  h('p',{class:'note',style:'margin-top:14px',text:LIVE?'Klucze są zapisane tylko w tej przeglądarce. Wysyłane są wyłącznie do dostawcy, do którego należą. Bez klucza opis trafia do darmowego Pollinations, więc nie wpisuj prywatnych danych.':'To pokaz. Nie wpisuj tu prawdziwych kluczy.'}));
 }
 function tab(t){S.tab=t;for(const x of['make','hist','keys']){$('v-'+x).hidden=x!==t;$('t-'+x).setAttribute('aria-selected',x===t)}if(t==='hist')drawHist();if(t==='keys')drawKeys()}
 function kind(k){S.kind=k;for(const b of $('kind').children)b.setAttribute('aria-pressed',b.dataset.k===k);$('toolBox').hidden=k==='tekst'||k==='auto';draft()}
@@ -310,6 +336,38 @@ kind(o&&KINDS[o.k]?o.k:'auto');
 for(const i of['desc','tool','check'])$(i).addEventListener('input',draft);
 for(const x of['make','hist','keys'])$('t-'+x).addEventListener('click',()=>tab(x));
 $('go').addEventListener('click',make);tab(waiting?'keys':'make');if(waiting)back();
+$('logBtn').hidden=false;drawLogin();
+$('logBtn').addEventListener('click',()=>{if(vault)return logout();tab('keys');$('login').scrollIntoView({block:'center'});$('newPass').focus({preventScroll:true})});
+}
+/* ---------- ekran logowania ---------- */
+const passIn=(id,auto)=>h('input',{id,type:'password',autocomplete:auto,required:''}),userIn=()=>h('input',{type:'text',autocomplete:'username',value:'Prompt 6 na 1',readonly:'',hidden:''});
+const twice=(label,ask,fn)=>h('button',{type:'button',class:'btn',text:label,on:{click:e=>{const b=e.currentTarget;if(b.dataset.s)return fn();b.dataset.s=1;b.textContent=ask}}});
+function drawLogin(){
+ $('logBtn').textContent=vault?'Wyloguj':'Logowanie';
+ if(vault)return $('login').replaceChildren(h('h2',{text:'Logowanie jest włączone'}),h('p',{class:'note',text:'Klucze i historia są zaszyfrowane Twoim hasłem. Aplikacja pyta o nie przy otwarciu i po 5 minutach w tle.'}),
+  h('div',{class:'row'},h('button',{type:'button',class:'btn',text:'Wyloguj',on:{click:logout}}),twice('Wyłącz logowanie','Na pewno wyłączyć?',()=>{loginOff();drawLogin();toast('Logowanie wyłączone')})));
+ const msg=h('p',{class:'bad',role:'status'}),go=h('button',{class:'btn p',text:'Włącz logowanie'});
+ $('login').replaceChildren(h('h2',{text:'Logowanie'}),h('p',{class:'note',text:'Ustaw hasło, a nikt poza Tobą nie otworzy Twoich kluczy i historii na tym urządzeniu. Hasła nie da się odzyskać.'}),
+  h('form',{on:{submit:async e=>{e.preventDefault();const a=$('newPass').value;
+   if(a.length<8)return msg.textContent='Hasło musi mieć co najmniej 8 znaków.';if(a!==$('newPass2').value)return msg.textContent='Hasła nie są takie same.';
+   go.disabled=true;go.textContent='Szyfruję…';try{await loginOn(a);toast('Logowanie włączone');drawLogin()}catch(x){go.disabled=false;go.textContent='Włącz logowanie';msg.textContent='Nie udało się włączyć logowania w tej przeglądarce.'}}}},
+   userIn(),h('label',{for:'newPass',text:'Nowe hasło, co najmniej 8 znaków'}),passIn('newPass','new-password'),h('label',{for:'newPass2',text:'Powtórz hasło',style:'margin-top:10px'}),passIn('newPass2','new-password'),msg,h('div',{class:'row'},go)));
+}
+function gate(){
+ const msg=h('p',{class:'bad',role:'status'}),go=h('button',{class:'btn p',text:'Zaloguj'}),box=$('gate');
+ for(const x of document.querySelectorAll('#team,nav,#v-make'))x.hidden=true;box.hidden=false;
+ box.replaceChildren(h('h2',{text:'Zaloguj się'}),h('form',{on:{submit:async e=>{e.preventDefault();msg.textContent='';go.disabled=true;go.textContent='Sprawdzam…';
+   try{await unlock($('pass').value)}catch(x){go.disabled=false;go.textContent='Zaloguj';msg.textContent='To hasło nie pasuje. Spróbuj ponownie.';$('pass').select();return}
+   box.replaceChildren();box.hidden=true;for(const x of document.querySelectorAll('#team,nav'))x.hidden=false;app()}}},
+  userIn(),h('label',{for:'pass',text:'Hasło'}),passIn('pass','current-password'),msg,h('div',{class:'row'},go)),
+  h('p',{class:'note',text:'Bez hasła nie da się odczytać danych. Możesz tylko zacząć od nowa, wtedy klucze i historia z tego urządzenia znikną.'}),
+  twice('Nie pamiętam hasła','Na pewno usunąć klucze i historię?',()=>{localStorage.removeItem(VAULT);location.reload()}));
+ $('pass').focus();
+}
+let hid=0;document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')hid=Date.now();else if(vault&&hid&&Date.now()-hid>3e5)logout()});
+addEventListener('storage',e=>{if(e.key===VAULT)location.reload()}); // druga karta zmieniła dane, więc nie nadpisujemy ich starymi
+localStorageOk()&&localStorage.getItem(VAULT)?gate():app();
+function localStorageOk(){try{localStorage.getItem('x');return true}catch(e){return false}}
 }
 
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https://image.pollinations.ai; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://generativelanguage.googleapis.com https://api.groq.com https://openrouter.ai https://api.mistral.ai; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https://image.pollinations.ai; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://generativelanguage.googleapis.com https://api.groq.com https://text.pollinations.ai; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <link rel="manifest" href="manifest.webmanifest">
@@ -25,6 +25,8 @@ button{cursor:pointer}
 h1{font:700 32px/1.05 Sora,sans-serif;margin:0 0 10px;letter-spacing:-.02em}
 h2{font:700 20px/1.2 Sora,sans-serif;margin:0 0 8px}
 p{margin:0 0 10px}
+header{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin:0 0 6px}#logBtn{font-size:14px;min-height:44px;flex:none}@media(max-width:480px){h1{font-size:27px}}
+#login .row{margin-bottom:0}
 .note{color:var(--mute);font-size:14px}
 #demo{background:#2a1a16;border-radius:12px;padding:9px 12px;font-size:14px;margin:0 0 12px}
 #team{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin:0 0 12px;padding:0;list-style:none}
@@ -70,10 +72,11 @@ textarea{resize:vertical;min-height:104px;display:block}
 </head>
 <body>
 <div id="app">
-<h1>Prompt 6 na 1</h1>
+<header><h1>Prompt 6 na 1</h1><button type="button" id="logBtn" class="btn" hidden>Logowanie</button></header>
 <div id="demo" hidden>Pokaz: odpowiedzi AI i klucze są udawane. Naprawdę działa „Kopiuj i otwórz AI”.</div>
 <ul id="team" aria-label="Zespół"></ul>
 <nav role="tablist"><button id="t-make" role="tab">Twórz</button><button id="t-hist" role="tab">Historia</button><button id="t-keys" role="tab">Klucze</button></nav>
+<section id="gate" class="box" hidden></section>
 <section id="v-make">
  <label for="desc">Co ma powstać?</label>
  <textarea id="desc" maxlength="3000" placeholder="Krótko, po polsku. Np. post o nowym menu na jesień"></textarea>
@@ -85,12 +88,12 @@ textarea{resize:vertical;min-height:104px;display:block}
  <button class="btn p" id="go">Zrób prompt</button>
  <div id="work" class="box" hidden><h2>Praca zespołu</h2><ul class="log" id="log" aria-live="polite"></ul></div>
  <div id="res"></div>
- <div class="box"><h2>Bez kluczy: kopiuj i otwórz AI</h2><p class="note">Skopiuje Twój opis razem z instrukcją. W otwartym AI wystarczy wkleić i wysłać.</p><div class="row" id="open"></div></div>
+ <div class="box"><h2>Kopiuj i otwórz AI</h2><p class="note">Skopiuje Twój opis razem z instrukcją. W otwartym AI wystarczy wkleić i wysłać.</p><div class="row" id="open"></div></div>
 </section>
 <section id="v-hist" hidden></section>
-<section id="v-keys" hidden></section>
+<section id="v-keys" hidden><div id="keysBox"></div><div id="login" class="box"></div></section>
 </div>
 <div id="toast" role="status"></div>
-<script src="prompt.js?v=bb585365"></script>
+<script src="prompt.js?v=5976b67d"></script>
 </body>
 </html>
