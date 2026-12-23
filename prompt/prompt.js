@@ -21,7 +21,7 @@ const MODELS=[
  {id:'lite',p:'gemini',name:'Gemini Flash-Lite',model:'gemini-3.5-flash-lite',rpm:5,rpd:20,good:[]},
  {id:'or',p:'openrouter',name:'OpenRouter Free',model:'openrouter/free',rpm:20,rpd:50,good:[]}];
 const PROV={
- gemini:{name:'Gemini',link:'https://aistudio.google.com/apikey',re:/^AIza[\w-]{30,}$/,tip:'Wybierz projekt Google bez włączonych płatności, wtedy jest za darmo.'},
+ gemini:{name:'Gemini',link:'https://aistudio.google.com/apikey',re:/^(AIza[\w-]{30,}|AQ\.[\w.-]{20,})$/,tip:'Wybierz projekt Google bez włączonych płatności, wtedy jest za darmo.'},
  groq:{name:'Groq',link:'https://console.groq.com/keys',re:/^gsk_\w{20,}$/,tip:'Darmowe konto wystarczy.'},
  openrouter:{name:'OpenRouter',link:'https://openrouter.ai/keys',re:/^sk-or-[\w-]{20,}$/,tip:'Darmowe konto wystarczy. Nie doładowuj środków.'},
  mistral:{name:'Mistral',link:'https://console.mistral.ai/api-keys',re:/^[A-Za-z0-9]{32}$/,tip:'Wybierz darmowy plan Experiment. Może poprosić o numer telefonu.'}};
@@ -209,40 +209,61 @@ function drawHist(){
   l.length?h('button',{type:'button',class:'btn',text:'Wyczyść historię',on:{click:e=>{if(e.target.dataset.s){set('hist',[]);drawHist()}else{e.target.dataset.s=1;e.target.textContent='Na pewno wyczyścić?'}}}}):'');
 }
 /* ---------- klucze: rozpoznanie, sprawdzenie i zapis bez ustawień ---------- */
-const demoKeys={};let waiting='',lastTry='',adding=false;
+const demoKeys={};let waiting=LIVE?get('waiting',''):'',clipState='',lastTry='',adding=false,note=null,saved=0; // saved: kiedy ostatnio skończył się zapis
+
+const tell=(t,ok)=>{note={t,ok};if($('keyMsg')){$('keyMsg').textContent=t;$('keyMsg').className=ok?'ok':'bad'}else toast(t)};
 const has=p=>LIVE?!!keys[p]&&!bad[p]:!!demoKeys[p];
 function detect(text){const out={};for(const t of String(text||'').split(/[\s"'`,;=]+/))for(const p in PROV)if(PROV[p].re.test(t))out[p]=t;return out}
-async function valid(p,k){ // true: działa, false: odrzucony, null: nie da się teraz sprawdzić
+async function valid(p,k){ // true: działa, liczba: odrzucony z tym kodem, null: nie da się teraz sprawdzić
  const [u,hd]={gemini:['https://generativelanguage.googleapis.com/v1beta/models?pageSize=1',{'x-goog-api-key':k}],groq:['https://api.groq.com/openai/v1/models'],openrouter:['https://openrouter.ai/api/v1/key'],mistral:['https://api.mistral.ai/v1/models']}[p];
- try{const r=await fetch(u,{headers:hd||{Authorization:'Bearer '+k},signal:AbortSignal.timeout(15e3)});return r.ok?true:[400,401,403].includes(r.status)?false:null}catch(e){return null}
+ try{const r=await fetch(u,{headers:hd||{Authorization:'Bearer '+k},signal:AbortSignal.timeout(15e3)});return r.ok?true:[400,401,403].includes(r.status)?r.status:null}catch(e){return null}
 }
-async function addKeys(text,quiet){
+// as: dostawca z bieżącego kroku. Używany tylko, gdy Marcin sam wkleja klucz o nieznanym wyglądzie.
+async function addKeys(text,quiet,as){
  if(!LIVE){if(!quiet)toast('W pokazie nie wklejaj prawdziwych kluczy.');return}
- const f=detect(text),ps=Object.keys(f).filter(p=>keys[p]!==f[p]||bad[p]);
- if(adding)return;if(!ps.length){if(!quiet)toast(Object.keys(f).length?'Ten klucz jest już zapisany.':'To nie wygląda na klucz. Skopiuj go jeszcze raz.');return}
- adding=true;toast('Sprawdzam klucz…');const ok=[],no=[];
- for(const p of ps){const v=await valid(p,f[p]);if(v===false){no.push(PROV[p].name);continue}
-  keys[p]=f[p];delete bad[p];for(const m of MODELS)if(m.p===p)delete cool[m.id];ok.push(PROV[p].name+(v===null?' (sprawdzi się przy pierwszym użyciu)':''));if(waiting===p)waiting=''}
- set('keys',keys);set('bad',bad);adding=false;if(S.tab==='keys')drawKeys();
- toast([ok.length?'Dodano: '+ok.join(', '):'',no.length?'Odrzucony klucz: '+no.join(', '):''].filter(Boolean).join('. '));
+ if(adding)return;
+ const f=detect(text),one=String(text||'').trim();
+ if(!Object.keys(f).length&&as&&/^[\w.:~+/=-]{16,300}$/.test(one)&&!/^https?:/.test(one))f[as]=one;
+ const ps=Object.keys(f).filter(p=>keys[p]!==f[p]||bad[p]);
+ if(!ps.length){if(!quiet)tell(Object.keys(f).length?'Ten klucz jest już zapisany.':one?'To nie wygląda na klucz (znaków: '+one.length+'). Skopiuj cały klucz przyciskiem kopiowania na stronie dostawcy.':'Pole i schowek są puste. Najpierw skopiuj klucz.');return}
+ adding=true;tell('Sprawdzam klucz…',true);const ok=[],no=[];
+ for(const p of ps){const v=await valid(p,f[p]);if(typeof v==='number'){no.push(PROV[p].name+' odrzucił ten klucz (kod '+v+')');continue}
+  keys[p]=f[p];delete bad[p];for(const m of MODELS)if(m.p===p)delete cool[m.id];ok.push(PROV[p].name+(v===null?' (sprawdzi się przy pierwszym użyciu)':''));if(waiting===p){waiting='';set('waiting','')}}
+ set('keys',keys);set('bad',bad);adding=false;saved=Date.now();
+ note={t:[ok.length?'Dodano: '+ok.join(', ')+'.':'',no.length?no.join('. ')+'. Utwórz nowy i spróbuj ponownie.':''].filter(Boolean).join(' '),ok:!no.length};
+ if(S.tab==='keys')drawKeys();if(!$('keyMsg')||S.tab!=='keys')toast(note.t);
 }
 // Po powrocie ze strony dostawcy aplikacja sama zagląda do schowka, jeśli przeglądarka na to pozwoli.
+// Sam z siebie przyjmuje tylko tekst, który wygląda na klucz. Innej zawartości schowka nigdzie nie wysyła.
 async function clip(quiet){
- let t;try{t=await navigator.clipboard.readText()}catch(e){if(!quiet){toast('Przytrzymaj pole niżej i wybierz „Wklej”.');$('keyIn')?.focus()}return}
- if(quiet&&t===lastTry)return;lastTry=t;await addKeys(t,quiet);
+ let t;try{t=await navigator.clipboard.readText();clipState='granted'}catch(e){if(!quiet){tell('Przeglądarka nie dała dostępu do schowka. Przytrzymaj pole niżej i wybierz „Wklej”, a klucz zapisze się sam.');$('keyIn')?.focus()}return}
+ if(quiet&&t===lastTry)return;lastTry=t;
+ if(quiet&&!Object.keys(detect(t)).length){if(t.trim())tell('W schowku nie ma jeszcze rozpoznanego klucza. Skopiuj go i wróć albo dotknij „Wklej klucz”.');return}
+ await addKeys(t,quiet,quiet?'':nextKey());
 }
-addEventListener('focus',()=>{if(LIVE&&waiting)setTimeout(()=>clip(true),300)});
+const back=()=>{if(LIVE&&waiting&&document.visibilityState==='visible'){if(S.tab!=='keys')tab('keys');setTimeout(()=>clip(true),300)}};
+addEventListener('focus',back);document.addEventListener('visibilitychange',back);
+// Gdy przeglądarka wymaga dotknięcia, wystarczy dotknąć ekranu w dowolnym miejscu.
+document.addEventListener('click',e=>{if(LIVE&&waiting&&!e.target.closest('a,button,input,textarea,select,label'))clip(true)});
+async function autoOn(){
+ try{await navigator.clipboard.readText();clipState='granted';note={t:'Automatyczne wklejanie jest włączone.',ok:true}}
+ catch(e){note={t:'Chrome nie pozwala czytać schowka. Dotknij ikony obok adresu strony, wejdź w Uprawnienia i zezwól na Schowek.',ok:false}}
+ drawKeys();
+}
+if(LIVE)navigator.permissions?.query({name:'clipboard-read'}).then(p=>{clipState=p.state;p.onchange=()=>{clipState=p.state;if(p.state==='granted')note={t:'Automatyczne wklejanie jest włączone.',ok:true};if(S.tab==='keys')drawKeys()};if(S.tab==='keys')drawKeys()}).catch(()=>{});
+const nextKey=()=>pickP&&!has(pickP)?pickP:Object.keys(PROV).find(p=>!has(p));let pickP='';
 function drawKeys(){
- const all=Object.keys(PROV),n=all.filter(has).length,next=all.find(p=>!has(p)),box=$('v-keys');
+ const all=Object.keys(PROV),n=all.filter(has).length,next=nextKey(),box=$('v-keys');
  const info=h('p',{class:'note',text:n===0?'Wystarczy jeden darmowy klucz. Każdy kolejny daje większy zapas.':n===all.length?'Komplet. Gdy skończy się limit, aplikacja sama przechodzi na następny klucz.':'Możesz już pracować. Kolejny klucz daje większy zapas.'});
  let step=null;
  if(next){const v=PROV[next],fix=LIVE&&bad[next];
-  const go=LIVE?h('a',{class:'btn p',href:v.link,target:'_blank',rel:'noopener',text:'1. Otwórz '+v.name,on:{click:()=>{waiting=next}}}):h('button',{type:'button',class:'btn p',text:'Dodaj udawany klucz '+v.name,on:{click:()=>{toast('Sprawdzam klucz…');setTimeout(()=>{demoKeys[next]=1;drawKeys();toast('Dodano: '+v.name+' (pokaz)')},700)}}});
-  step=h('div',{class:'box'},h('h2',{text:(fix?'Wymień klucz: ':'Teraz: ')+v.name}),h('p',{text:LIVE?'Utwórz klucz, skopiuj go i wróć tutaj. Aplikacja sama go rozpozna, sprawdzi i zapisze.':'Na własnej stronie ten przycisk otworzy '+v.name+'. Po skopiowaniu klucza wracasz, a aplikacja sama go rozpozna, sprawdzi i zapisze.'}),h('p',{class:'note',text:v.tip}),
-   h('div',{class:'row'},go,LIVE?h('button',{type:'button',class:'btn',text:'2. Wklej klucz',on:{click:()=>clip(false)}}):null),
-   LIVE?h('div',{},h('label',{for:'keyIn',text:'Albo wklej tutaj, nawet kilka naraz'}),h('input',{id:'keyIn',type:'password',autocomplete:'off',on:{input:e=>{const t=e.target.value;if(Object.keys(detect(t)).length){e.target.value='';addKeys(t)}}}})):null)}
+  const go=LIVE?h('a',{class:'btn p',href:v.link,target:'_blank',rel:'noopener',text:'Otwórz '+v.name,on:{click:()=>{waiting=next;set('waiting',next);note=null}}}):h('button',{type:'button',class:'btn p',text:'Dodaj udawany klucz '+v.name,on:{click:()=>{toast('Sprawdzam klucz…');setTimeout(()=>{demoKeys[next]=1;drawKeys();toast('Dodano: '+v.name+' (pokaz)')},700)}}});
+  step=h('div',{class:'box'},h('h2',{text:(fix?'Wymień klucz: ':'Teraz: ')+v.name}),h('p',{text:LIVE?clipState==='granted'?'Utwórz klucz, skopiuj go i wróć. Wklei się, sprawdzi i zapisze sam.':'Najpierw włącz automatyczne wklejanie i zezwól na schowek. Potem wystarczy skopiować klucz i wrócić.':'Na własnej stronie ten przycisk otworzy '+v.name+'. Po skopiowaniu klucza wracasz, a aplikacja sama go rozpozna, sprawdzi i zapisze.'}),h('p',{class:'note',text:v.tip}),
+   LIVE&&clipState!=='granted'?h('button',{type:'button',class:'btn p',style:'width:100%',text:'Włącz automatyczne wklejanie',on:{click:autoOn}}):null,
+   h('div',{class:'row'},go,LIVE?h('button',{type:'button',class:'btn',text:'Wklej klucz',on:{click:()=>clip(false)}}):null),
+   LIVE?h('div',{},h('label',{for:'keyIn',text:'Albo wklej tutaj klucz '+v.name}),h('input',{id:'keyIn',type:'password',autocomplete:'off',on:{input:e=>{const t=e.target.value;if(Object.keys(detect(t)).length||e.inputType==='insertFromPaste'&&t.trim().length>15)addKeys(t,false,next)}}}),h('div',{class:'row'},h('button',{type:'button',class:'btn',text:'Zapisz klucz',on:{click:()=>{const t=$('keyIn').value;if(t.trim()||Date.now()-saved>5e3)addKeys(t,false,next)}}})),h('p',{id:'keyMsg',role:'status',class:note?(note.ok?'ok':'bad'):'',style:'margin:0;font-weight:600',text:note?note.t:''})):null)}
  box.replaceChildren(h('h2',{text:'Klucze: '+n+' z '+all.length}),info,...(step?[step]:[]),
-  ...all.map(p=>h('div',{class:'m'},h('div',{},h('b',{text:PROV[p].name}),has(p)?h('small',{class:'ok',text:'Dodany'}):null),has(p)?h('button',{type:'button',class:'btn','aria-label':'Usuń klucz '+PROV[p].name,text:'Usuń',on:{click:e=>{const b=e.currentTarget;if(!b.dataset.s){b.dataset.s=1;b.textContent='Na pewno usunąć?';return}if(LIVE){delete keys[p];set('keys',keys)}else delete demoKeys[p];drawKeys()}}}):h('span',{class:'st'+(LIVE&&bad[p]?' bad':''),text:LIVE&&bad[p]?'Do wymiany':'Brak'}))),
+  ...all.map(p=>h('div',{class:'m'},h('div',{},h('b',{text:PROV[p].name}),has(p)?h('small',{class:'ok',text:'Dodany'}):null),has(p)?h('button',{type:'button',class:'btn','aria-label':'Usuń klucz '+PROV[p].name,text:'Usuń',on:{click:e=>{const b=e.currentTarget;if(!b.dataset.s){b.dataset.s=1;b.textContent='Na pewno usunąć?';return}if(LIVE){delete keys[p];set('keys',keys)}else delete demoKeys[p];drawKeys()}}}):h('button',{type:'button',class:'btn',disabled:p===next?'':null,'aria-label':'Dodaj klucz '+PROV[p].name,text:p===next?'Teraz':LIVE&&bad[p]?'Wymień':'Dodaj',on:{click:()=>{pickP=p;note=null;drawKeys();$('v-keys').scrollIntoView()}}}))),
   h('p',{class:'note',style:'margin-top:14px',text:LIVE?'Klucze są zapisane tylko w tej przeglądarce. Wysyłane są wyłącznie do dostawcy, do którego należą.':'To pokaz. Nie wpisuj tu prawdziwych kluczy.'}));
 }
 function tab(t){S.tab=t;for(const x of['make','hist','keys']){$('v-'+x).hidden=x!==t;$('t-'+x).setAttribute('aria-selected',x===t)}if(t==='hist')drawHist();if(t==='keys')drawKeys()}
@@ -260,7 +281,7 @@ const o=get('draft',null);if(o){$('desc').value=o.d||'';$('tool').value=TOOLS[o.
 kind(o&&KINDS[o.k]?o.k:'auto');
 for(const i of['desc','tool','check'])$(i).addEventListener('input',draft);
 for(const x of['make','hist','keys'])$('t-'+x).addEventListener('click',()=>tab(x));
-$('go').addEventListener('click',make);tab('make');
+$('go').addEventListener('click',make);tab(waiting?'keys':'make');if(waiting)back();
 }
 
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
