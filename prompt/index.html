@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://generativelanguage.googleapis.com https://api.groq.com https://openrouter.ai https://api.mistral.ai; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#0d0f13">
+<title>Prompt 6 na 1</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0d0f13;--panel:#151821;--panel2:#1c2030;--line:#2b3143;--ink:#eceef4;--mute:#a0a7ba;--acc:#ff6b4a;--ok:#9ae66e;--bad:#ff9a8a}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#app{max-width:760px;margin:0 auto;padding:14px 16px 40px}
+h1{font:700 32px/1.05 Sora,sans-serif;margin:0 0 10px;letter-spacing:-.02em}
+h2{font:700 20px/1.2 Sora,sans-serif;margin:0 0 8px}
+p{margin:0 0 10px}
+.note{color:var(--mute);font-size:14px}
+#demo{background:#2a1a16;border-radius:12px;padding:9px 12px;font-size:14px;margin:0 0 12px}
+#team{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin:0 0 12px;padding:0;list-style:none}
+#team li{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 2px 7px;text-align:center;font-size:13px;font-weight:600;transition:border-color .2s,transform .2s}
+#team i{display:grid;place-items:center;width:34px;height:34px;margin:0 auto 4px;border-radius:50%;background:var(--c);color:#0d0f13;font:700 13px Sora,sans-serif}
+#team .on{border-color:var(--c);transform:translateY(-2px)}
+#team .done{border-color:var(--c)}
+nav{display:flex;gap:4px;background:var(--panel);border-radius:12px;padding:4px;margin-bottom:14px}
+nav button{flex:1;border:0;background:none;border-radius:9px;min-height:44px;font-weight:600;color:var(--mute)}
+nav button[aria-selected=true]{background:var(--panel2);color:var(--ink)}
+label,.lab{display:block;font-weight:600;font-size:14px;margin:0 0 6px}
+textarea,input,select{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px 12px;min-height:46px;font-size:16px}
+textarea{resize:vertical;min-height:104px;display:block}
+.chips,.seg,.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 14px}
+.chips button{border:1px solid var(--line);background:var(--panel);border-radius:22px;padding:6px 14px;min-height:44px;font-size:14px}
+.seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:0}
+.seg button,.btn{background:var(--panel2);border:1px solid var(--line);border-radius:12px;min-height:46px;padding:6px 12px;font-weight:600}
+.seg button[aria-pressed=true]{border-color:var(--acc);background:#2a1a16}
+.btn{display:inline-grid;place-items:center;text-decoration:none;color:inherit;text-align:center}
+.p{background:var(--acc);color:#1a0d08;border:0}
+#go{width:100%;min-height:54px;font-size:17px}
+.row .btn{flex:1 1 130px}
+.chk{display:flex;gap:10px;align-items:center;font-weight:500;margin:14px 0;min-height:44px}
+.chk input{width:22px;height:22px;min-height:0;flex:none;accent-color:var(--acc)}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;margin:16px 0}
+.log{list-style:none;margin:0;padding:0;font-size:14px;color:var(--mute)}
+.log li{padding:3px 0}
+.log .sw{color:var(--ink)}
+.out{background:#090b0f;border-radius:12px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;margin:0 0 12px}
+.vars{display:grid;gap:10px;margin:0 0 14px}
+.m{display:flex;justify-content:space-between;gap:12px;align-items:baseline;padding:11px 0;border-top:1px solid var(--line)}
+.m small{display:block;color:var(--mute);font-size:13px}
+.st{font-size:14px;font-weight:600;text-align:right;flex:none;max-width:45%}
+.ok,.m .ok{color:var(--ok)}.bad{color:var(--bad)}
+.hist{display:block;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px 12px;margin-bottom:8px;min-height:44px}
+.hist small{display:block;color:var(--mute);font-size:13px}
+#toast{position:fixed;left:16px;right:16px;bottom:18px;margin:auto;max-width:420px;background:var(--ink);color:#0d0f13;border-radius:12px;padding:12px 14px;text-align:center;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.on{opacity:1}
+@media(max-width:480px){#team{grid-template-columns:repeat(3,minmax(0,1fr))}#team li{display:flex;align-items:center;gap:5px;padding:6px 4px}#team i{margin:0;width:24px;height:24px;font-size:11px;flex:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+<h1>Prompt 6 na 1</h1>
+<div id="demo" hidden>Pokaz: odpowiedzi AI i klucze są udawane. Naprawdę działa „Kopiuj i otwórz AI”.</div>
+<ul id="team" aria-label="Zespół"></ul>
+<nav role="tablist"><button id="t-make" role="tab">Twórz</button><button id="t-hist" role="tab">Historia</button><button id="t-keys" role="tab">Klucze</button></nav>
+<section id="v-make">
+ <label for="desc">Co ma powstać?</label>
+ <textarea id="desc" maxlength="3000" placeholder="Krótko, po polsku. Np. post o nowym menu na jesień"></textarea>
+ <div class="chips" id="ex"></div>
+ <div class="lab" id="kl">Rodzaj promptu</div>
+ <div class="seg" id="kind" role="group" aria-labelledby="kl"></div>
+ <div id="toolBox" hidden><label for="tool">Program do obrazów</label><select id="tool"><option value="flux">Flux</option><option value="mj">Midjourney</option><option value="inne">Inny, np. Ideogram</option></select></div>
+ <label class="chk"><input type="checkbox" id="check" checked><span>Kontroler sprawdza wynik</span></label>
+ <button class="btn p" id="go">Zrób prompt</button>
+ <div id="work" class="box" hidden><h2>Praca zespołu</h2><ul class="log" id="log" aria-live="polite"></ul></div>
+ <div id="res"></div>
+ <div class="box"><h2>Bez kluczy: kopiuj i otwórz AI</h2><p class="note">Skopiuje Twój opis razem z instrukcją. W otwartym AI wystarczy wkleić i wysłać.</p><div class="row" id="open"></div></div>
+</section>
+<section id="v-hist" hidden></section>
+<section id="v-keys" hidden></section>
+</div>
+<div id="toast" role="status"></div>
+<script src="prompt.js"></script>
+</body>
+</html>
