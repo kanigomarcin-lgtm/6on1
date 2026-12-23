@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Frog Szperacz</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<meta name="theme-color" content="#121a15">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Szperacz">
+<style>
+@font-face{font-family:Onest;font-weight:400 800;font-display:swap;src:url(onest-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122}
+@font-face{font-family:Onest;font-weight:400 800;font-display:swap;src:url(onest-latin-ext.woff2) format('woff2');unicode-range:U+0100-0130,U+0132-0151,U+0154-02BA,U+1E00-1E9F,U+1EF2-1EFF}
+:root{color-scheme:dark;--ink:#fff;--mute:#d3dfd5;--szklo:#ffffff14;--brzeg:#c5d6c999;--zloto:#f7bd2b;--ciemny:#121a15}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{background:#0a0f0c}
+body{margin:0;min-height:100vh;color:var(--ink);font:16px/1.5 Onest,system-ui,Roboto,sans-serif;overflow-x:clip;background:radial-gradient(110% 340px at 20% 400px,#56705c,transparent),radial-gradient(90% 300px at 100% 520px,#3f5a47,transparent),radial-gradient(70% 300px at 0 60px,#48543f,transparent),linear-gradient(#0c110e,#1b271f 700px,#0a0f0c 1100px)}
+body.start{background:#0d0702}
+main{max-width:520px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) 16px 96px}
+h1{font-size:34px;line-height:1.05;font-weight:800;letter-spacing:-.03em;margin:0}
+h2{font-size:24px;line-height:1.15;font-weight:800;margin:0}
+h3{font-size:18px;line-height:1.25;font-weight:800;margin:0;overflow-wrap:anywhere}
+p{margin:12px 0 0}
+small,.mute{font-size:14px;color:var(--mute)}
+a{color:inherit;text-decoration:none}
+button,input,textarea{font:inherit;color:inherit}
+button,.btn{min-height:48px;padding:0 16px;border:1.5px solid var(--brzeg);border-radius:24px;background:#0c130fb3;font-weight:700;cursor:pointer}
+.btn{display:flex;align-items:center;justify-content:center;text-align:center}
+:focus-visible{outline:3px solid var(--zloto);outline-offset:3px}
+.gl{background:#fff;color:var(--ciemny);border-color:#fff}
+input,textarea{display:block;width:100%;min-height:48px;padding:10px 14px;border:1.5px solid var(--brzeg);border-radius:18px;background:#0a100cb3}
+textarea{resize:vertical}
+::placeholder{color:var(--mute);opacity:1}
+label{display:block;font-weight:700;margin:12px 0 6px}
+header{display:flex;align-items:center;gap:12px;min-height:56px}
+header h1{flex:1}
+.logo{width:52px;height:52px;flex:none}
+.x{width:48px;flex:none;padding:0;display:grid;place-items:center}
+.ik{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+/* Strona startowa: sam obrazek na cały ekran */
+.start header{display:none}
+#obraz{position:fixed;inset:0;display:block;background:#0d0702}
+#obraz img{display:block;width:100%;height:100%;object-fit:cover}
+@media(min-aspect-ratio:2/3){#obraz img{object-fit:contain}}
+#obraz:focus-visible{outline-offset:-6px}
+/* Podstrony: szklane przyciski */
+#pole{margin-top:22px}
+#fraza{min-height:64px;border-radius:32px;padding:0 24px;font-size:18px}
+.stos{display:grid;gap:18px;margin-top:20px}
+.szk{display:flex;align-items:center;gap:16px;width:100%;min-height:96px;padding:14px 22px;border:1.5px solid var(--brzeg);border-radius:34px;background:linear-gradient(100deg,var(--szklo),#0000004d);text-align:left}
+.szk:active{background:#ffffff2e}
+.szk>span{flex:1}
+.szk b{display:block;font-size:21px;line-height:1.2;font-weight:800}
+.szk small{display:block;font-weight:500;line-height:1.35;margin-top:2px}
+.szk i{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--k)}
+.szk i svg{width:27px;height:27px}
+.szk>svg.mini{width:60px;height:60px;border-radius:16px;flex:none}
+fieldset{border:0;padding:0;margin:14px 0 0;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+legend{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+fieldset button{padding:0 4px}
+fieldset [aria-pressed=true]{background:#fff;color:var(--ciemny);border-color:#fff}
+.karta{background:linear-gradient(100deg,var(--szklo),#0000004d);border:1.5px solid var(--brzeg);border-radius:28px;padding:18px;margin-top:16px}
+.sek{margin-top:32px}
+.gora{display:flex;align-items:center;gap:12px}.gora>:first-child{flex:1}
+.akc{display:flex;gap:8px;margin-top:14px}.akc>*{padding:0 12px}.akc>:first-child{flex:1}
+.cena{font-weight:800;white-space:nowrap;color:var(--zloto)}
+.kup{opacity:.8}.kup h3{text-decoration:line-through}
+#blad{background:#fff;color:var(--ciemny);border-radius:14px;padding:12px 14px;font-weight:700}
+dialog{width:min(520px,100%);max-width:none;max-height:90vh;margin:auto auto 0;border:0;border-radius:28px 28px 0 0;padding:18px 16px 26px;background:#26362b;color:var(--ink);overflow-y:auto}
+dialog::backdrop{background:#000b}
+#tost{position:fixed;left:16px;right:16px;bottom:18px;z-index:5;max-width:488px;margin:0 auto;background:#fff;color:var(--ciemny);border-radius:18px;padding:6px 6px 6px 16px;font-weight:700;display:flex;align-items:center;gap:10px;min-height:56px}
+#tost span{flex:1}#tost button{background:var(--ciemny);color:#fff}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <a class="btn x" id="wstecz" href="#start" aria-label="Wróć"><svg class="ik" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+  <h1 id="tytulS">Frog Szperacz</h1>
+  <!-- Logo Froga: rysunek z nagłówka aplikacji Frog v12.2 -->
+  <svg class="logo" viewBox="0 0 200 200" role="img" aria-label="Frog"><g fill="#22c55e"><circle cx="66" cy="72" r="31"/><circle cx="134" cy="72" r="31"/><ellipse cx="100" cy="120" rx="76" ry="54"/></g><g fill="#f0fdf4"><circle cx="66" cy="70" r="20"/><circle cx="134" cy="70" r="20"/></g><g fill="#052e16"><circle cx="66" cy="71" r="11"/><circle cx="134" cy="71" r="11"/></g><path d="M56 122Q100 158 144 122" fill="none" stroke="#14532d" stroke-width="6" stroke-linecap="round"/></svg>
+</header>
+<p id="blad" role="alert" hidden>Ta przeglądarka nie pozwala zapisać listy. Po zamknięciu strony lista zniknie.</p>
+<section data-w="start"><a id="obraz" href="#menu" aria-label="Wejdź do aplikacji Frog Szperacz"><img src="start.jpg" width="1000" height="1800" alt="Medytująca żaba w słuchawkach na złotym tle i napis Znajdź swoją muzykę"></a></section>
+<section data-w="menu"><nav class="stos">
+  <a class="szk" href="#sluchaj"><span><b>Słuchaj</b><small>YouTube Music, Spotify, SoundCloud</small></span></a>
+  <a class="szk" href="#kup"><span><b>Kup płytę</b><small>Winyl, CD lub kaseta</small></span></a>
+  <a class="szk" href="#szukam"><span><b id="mSzukam">Szukam</b><small>Twoja lista płyt</small></span></a>
+  <a class="szk" href="#gatunki"><span><b>Gatunki</b><small>Rock, jazz, disco i inne</small></span></a>
+</nav></section>
+<form id="pole" autocomplete="off">
+  <label for="fraza">Zespół, utwór lub płyta</label>
+  <input id="fraza" maxlength="160" placeholder="np. Perfect" enterkeyhint="search">
+  <button type="submit" hidden>Szukaj</button>
+</form>
+<section data-w="sluchaj"><div class="stos" id="serwisy"></div></section>
+<section data-w="kup">
+  <fieldset id="nosniki"><legend>Nośnik</legend></fieldset>
+  <div class="stos">
+    <a class="szk" id="idz" target="_blank" rel="noopener noreferrer"><span><b>Znajdź oferty</b><small>Google z AI, Polska i Europa</small></span></a>
+    <a class="szk" id="zwykle" target="_blank" rel="noopener noreferrer"><span><b>Zwykłe wyniki</b><small>Google bez AI</small></span></a>
+    <button class="szk" id="dodaj"><span><b id="dodajT">Dodaj do listy</b><small>Notatka i najwyższa cena</small></span></button>
+  </div>
+  <p class="mute">AI może się pomylić, więc cenę i stan płyty sprawdź u sprzedawcy.</p>
+</section>
+<section data-w="szukam"><div id="lista"></div><p><button id="kopia">Kopia listy</button></p></section>
+<section data-w="gatunki"><p class="mute" id="gdzieGra"></p><div class="stos" id="kafle"></div></section>
+</main>
+<dialog id="dlg" aria-labelledby="dlgT"></dialog>
+<div id="tost" role="status" hidden></div>
+<script src="szperacz.js"></script>
+<script src="pwa.js"></script>
+</body>
+</html>
