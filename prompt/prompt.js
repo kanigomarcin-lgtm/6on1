@@ -179,7 +179,35 @@ function result(x){
   img&&x.tool!=='mj'?h('p',{class:'note',text:'Proporcje do ustawienia w programie: '+r.proporcje+'.'}):null,
   img&&x.tool==='inne'&&r.unikaj_en?h('p',{class:'note',text:'Do pominięcia (negative prompt), jeśli program ma takie pole: '+r.unikaj_en}):null,
   r.uwaga?h('p',{class:'note',text:'Kontroler: '+r.uwaga}):null,
-  h('div',{class:'row',style:'margin-bottom:0'},copyBtn('Kopiuj prompt',()=>final(x,vals),'btn p')));
+  h('div',{class:'row',style:'margin-bottom:0'},copyBtn('Kopiuj prompt',()=>final(x,vals),'btn p')),
+  img?photo(x):null);
+}
+/* ---------- zdjęcie z promptu: darmowy generator bez konta i klucza ---------- */
+const PHOTO='https://image.pollinations.ai/prompt/',GAP=45; // GAP: jedno zdjęcie na 45 s z jednego łącza (zasada dostawcy)
+function photoUrl(r,seed){ // dostawca oddaje najwyżej powierzchnię 768 na 768, więc liczymy boki z proporcji
+ const [a,b]=(/^(\d+):(\d+)$/.exec(r.proporcje)||[0,1,1]).slice(1).map(Number),q=a&&b?Math.min(3,Math.max(1/3,a/b)):1,side=n=>Math.floor(768*n/8)*8;
+ return PHOTO+encodeURIComponent(r.prompt_en.slice(0,1500))+'?width='+side(Math.sqrt(q))+'&height='+side(1/Math.sqrt(q))+'&seed='+seed;
+}
+function photo(x){
+ const box=h('div',{class:'photo'}),msg=h('p',{class:'note',role:'status'}),go=h('button',{type:'button',class:'btn',text:'Zrób zdjęcie'});
+ let label='Zrób zdjęcie',seed=Math.floor(Math.random()*1e6),busy=false;
+ const left=()=>Math.ceil(GAP-(Date.now()-get('photoAt',0))/1000);
+ const tick=()=>{if(busy)return;const n=left(),w=n>0&&n<=GAP;go.disabled=w;go.textContent=w?label+' ('+n+' s)':label;if(w)setTimeout(()=>{if(go.isConnected)tick()},1000)};
+ go.addEventListener('click',()=>{
+  if(!LIVE){msg.textContent='W pokazie zdjęcia nie powstają. Działa to na stronie aplikacji.';return}
+  if(!navigator.onLine)return toast('Brak połączenia z internetem.');
+  if(left()>0&&left()<=GAP)return tick(); // inny prompt mógł przed chwilą zużyć limit
+  busy=true;go.disabled=true;go.textContent='Robię zdjęcie…';msg.textContent='To może potrwać do minuty.';box.replaceChildren();
+  const url=photoUrl(x.r,seed),im=h('img',{alt:'Zdjęcie AI: '+x.d.slice(0,120),referrerpolicy:'no-referrer'});
+  const end=ok=>{if(!busy)return;busy=false;clearTimeout(t);im.onload=im.onerror=null;set('photoAt',Date.now());
+   if(ok){box.replaceChildren(im,h('div',{class:'row'},h('a',{class:'btn',href:url,target:'_blank',rel:'noopener noreferrer',text:'Otwórz zdjęcie'})));msg.textContent='Zapisz je od razu: przytrzymaj palcem zdjęcie i wybierz pobieranie. Historia przechowuje tylko prompt.';seed++;label='Inne zdjęcie'}
+   else{im.removeAttribute('src');msg.textContent='Zdjęcie nie powstało. Darmowy generator robi jedno na 45 sekund i bywa zajęty. Spróbuj ponownie albo otwórz inny generator.';label='Spróbuj ponownie'}
+   tick()};
+  const t=setTimeout(()=>end(false),12e4);im.onload=()=>end(true);im.onerror=()=>end(false);im.src=url;
+ });
+ setTimeout(tick);
+ return h('div',{class:'photoBox'},h('div',{class:'row'},go,h('a',{class:'btn',href:'https://gemini.google.com/app',target:'_blank',rel:'noopener noreferrer',text:'Kopiuj i otwórz inny generator',on:{click:()=>{copy('Wygeneruj obraz w proporcjach '+x.r.proporcje+' według tego opisu:\n\n'+x.r.prompt_en).then(ok=>toast(ok?'Skopiowane. Wklej i wyślij.':'Nie udało się skopiować. Użyj „Kopiuj prompt”.'))}}})),
+  msg,box,h('p',{class:'note',text:'„Zrób zdjęcie” wysyła prompt do zewnętrznego darmowego generatora, więc nie wpisuj prywatnych danych. Zdjęcie jest nieduże i ma znak generatora.'}));
 }
 async function make(){
  const d=$('desc').value.trim();if(S.busy)return;if(LIVE&&!navigator.onLine)return toast('Brak połączenia z internetem.');if(d.length<4){toast('Napisz, co ma powstać.');return $('desc').focus()}

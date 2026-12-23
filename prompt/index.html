@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://generativelanguage.googleapis.com https://api.groq.com https://openrouter.ai https://api.mistral.ai; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https://image.pollinations.ai; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://generativelanguage.googleapis.com https://api.groq.com https://openrouter.ai https://api.mistral.ai; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <link rel="manifest" href="manifest.webmanifest">
@@ -65,6 +65,7 @@ textarea{resize:vertical;min-height:104px;display:block}
 #toast.on{opacity:1}
 @media(max-width:480px){#team{grid-template-columns:repeat(3,minmax(0,1fr))}#team li{display:flex;align-items:center;gap:5px;padding:6px 4px}#team i{margin:0;width:24px;height:24px;font-size:11px;flex:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.photoBox{margin-top:14px}.photo img{display:block;width:100%;height:auto;border-radius:12px;margin:0 0 12px}
 </style>
 </head>
 <body>
@@ -90,6 +91,6 @@ textarea{resize:vertical;min-height:104px;display:block}
 <section id="v-keys" hidden></section>
 </div>
 <div id="toast" role="status"></div>
-<script src="prompt.js?v=d20cfce0"></script>
+<script src="prompt.js?v=bb585365"></script>
 </body>
 </html>
