@@ -26,7 +26,7 @@ h1{font:700 32px/1.05 Sora,sans-serif;margin:0 0 10px;letter-spacing:-.02em}
 h2{font:700 20px/1.2 Sora,sans-serif;margin:0 0 8px}
 p{margin:0 0 10px}
 header{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin:0 0 6px}#logBtn{font-size:14px;min-height:44px;flex:none}@media(max-width:480px){h1{font-size:27px}}
-#login .row{margin-bottom:0}
+#gate .box .row,#v-admin .box .row{margin-bottom:0}#gate form+*,#v-admin form+*{margin-top:12px}.hero{text-align:center;padding:26px 0 8px}.dots{display:grid;grid-template-columns:repeat(3,18px);gap:12px;justify-content:center;margin:0 0 18px}.dots i{width:18px;height:18px;border-radius:50%;background:var(--acc)}.dots i:last-child{background:var(--ok)}.nums{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 4px}.nums div{background:#090b0f;border-radius:12px;padding:10px 6px;text-align:center;font-size:13px;color:var(--mute)}.nums b{display:block;font:700 22px/1.2 Sora,sans-serif;color:var(--ink)}#v-admin .m input{width:26px;height:26px;min-height:0;flex:none;accent-color:var(--acc)}
 .note{color:var(--mute);font-size:14px}
 #demo{background:#2a1a16;border-radius:12px;padding:9px 12px;font-size:14px;margin:0 0 12px}
 #team{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin:0 0 12px;padding:0;list-style:none}
@@ -52,6 +52,7 @@ textarea{resize:vertical;min-height:104px;display:block}
 .chk{display:flex;gap:10px;align-items:center;font-weight:500;margin:14px 0;min-height:44px}
 .chk input{width:22px;height:22px;min-height:0;flex:none;accent-color:var(--acc)}
 .box{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;margin:16px 0}
+summary{cursor:pointer;font-weight:600;min-height:28px}label.m{font-weight:600;font-size:16px;margin:0;cursor:pointer;align-items:center}
 .log{list-style:none;margin:0;padding:0;font-size:14px;color:var(--mute)}
 .log li{padding:3px 0}
 .log .sw{color:var(--ink)}
@@ -72,11 +73,11 @@ textarea{resize:vertical;min-height:104px;display:block}
 </head>
 <body>
 <div id="app">
-<header><h1>Prompt 6 na 1</h1><button type="button" id="logBtn" class="btn" hidden>Logowanie</button></header>
+<header><h1>Prompt 6 na 1</h1><button type="button" id="logBtn" class="btn" hidden>Zaloguj</button></header>
 <div id="demo" hidden>Pokaz: odpowiedzi AI i klucze są udawane. Naprawdę działa „Kopiuj i otwórz AI”.</div>
 <ul id="team" aria-label="Zespół"></ul>
-<nav role="tablist"><button id="t-make" role="tab">Twórz</button><button id="t-hist" role="tab">Historia</button><button id="t-keys" role="tab">Klucze</button></nav>
-<section id="gate" class="box" hidden></section>
+<nav role="tablist"><button id="t-make" role="tab">Twórz</button><button id="t-hist" role="tab">Historia</button><button id="t-keys" role="tab">Klucze</button><button id="t-admin" role="tab" hidden>Admin</button></nav>
+<section id="gate" hidden></section>
 <section id="v-make">
  <label for="desc">Co ma powstać?</label>
  <textarea id="desc" maxlength="3000" placeholder="Krótko, po polsku. Np. post o nowym menu na jesień"></textarea>
@@ -91,9 +92,10 @@ textarea{resize:vertical;min-height:104px;display:block}
  <div class="box"><h2>Kopiuj i otwórz AI</h2><p class="note">Skopiuje Twój opis razem z instrukcją. W otwartym AI wystarczy wkleić i wysłać.</p><div class="row" id="open"></div></div>
 </section>
 <section id="v-hist" hidden></section>
-<section id="v-keys" hidden><div id="keysBox"></div><div id="login" class="box"></div></section>
+<section id="v-keys" hidden><div id="keysBox"></div></section>
+<section id="v-admin" hidden></section>
 </div>
 <div id="toast" role="status"></div>
-<script src="prompt.js?v=98f63f46"></script>
+<script src="prompt.js?v=e05467f4"></script>
 </body>
 </html>

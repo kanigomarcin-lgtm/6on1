@@ -14,12 +14,13 @@ async function derive(pass,salt){
 }
 async function pack(v){const iv=crypto.getRandomValues(new Uint8Array(12)),ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},v.key,new TextEncoder().encode(JSON.stringify(v.mem)));return JSON.stringify({salt:b64(v.salt),iv:b64(iv),ct:b64(ct)})}
 function seal(){if(queued)return;queued=true;chain=chain.then(async()=>{queued=false;const v=vault;if(!v)return;const t=await pack(v);if(vault===v)localStorage.setItem(VAULT,t)}).catch(()=>{})}
-async function unlock(pass){ // złe hasło kończy się błędem, bo AES-GCM sprawdza całość
+async function openVault(pass){ // złe hasło kończy się błędem, bo AES-GCM sprawdza całość
  const o=JSON.parse(localStorage.getItem(VAULT)),salt=un64(o.salt),key=await derive(pass,salt);
- const mem=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(o.iv)},key,un64(o.ct))));
- vault={key,salt,mem};
+ return{key,salt,mem:JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(o.iv)},key,un64(o.ct))))};
 }
-const plain=()=>Object.keys(localStorage).filter(k=>k.startsWith(PRE)&&k!==VAULT);
+async function unlock(pass){vault=await openVault(pass)}
+async function rekey(pass){const salt=crypto.getRandomValues(new Uint8Array(16)),v={key:await derive(pass,salt),salt,mem:vault.mem};await chain;localStorage.setItem(VAULT,await pack(v));vault=v;seal()}
+const plain=()=>Object.keys(localStorage).filter(k=>k.startsWith(PRE)&&k!==VAULT&&k!==PRE+'guest');
 async function loginOn(pass){
  const salt=crypto.getRandomValues(new Uint8Array(16)),key=await derive(pass,salt),mem={};
  for(const k of plain())mem[k.slice(PRE.length)]=localStorage.getItem(k);
@@ -55,7 +56,9 @@ const use=LIVE?get('use',{}):{},cool={};
 const DEMO_RPD=2;
 const today=()=>new Date().toLocaleDateString('sv');
 const usage=m=>{const u=use[m.id];return u&&u.d===today()?u:(use[m.id]={d:today(),n:0,t:[]})};
+const off=()=>get('off',{});
 function status(m){
+ if(off()[m.id])return{ok:false,t:'wyłączony'};
  if(LIVE&&m.p!=='free'&&(!keys[m.p]||bad[m.p]))return{ok:false,t:'brak klucza'};
  if((cool[m.id]||0)>Date.now())return{ok:false,t:'przerwa '+Math.ceil((cool[m.id]-Date.now())/1000)+' s'};
  const u=usage(m),max=LIVE?m.rpd:DEMO_RPD;
@@ -136,7 +139,7 @@ async function route(role,kind,text,mock,avoid){
  const list=MODELS.slice().sort((a,b)=>pref(a)-pref(b));let sw=false,fail='';
  for(const m of list){
   const s=status(m);
-  if(!s.ok){if(s.t!=='brak klucza')sw=true;continue}
+  if(!s.ok){if(s.t!=='brak klucza'&&s.t!=='wyłączony')sw=true;continue}
   const who=TEAM.find(x=>x[0]===role)[1];
   if(sw){light('zapas');say(who+': pracę przejmuje Zapas.',1)}else say(who+' pracuje.');
   count(m);const c=new AbortController(),t=setTimeout(()=>c.abort(),45e3);
@@ -181,7 +184,7 @@ function mockFor(k,d){
 
 /* ---------- widok ---------- */
 const S={kind:'auto',tab:'make',busy:false};
-const hist=()=>get('hist',[]);
+const hist=()=>get('hist',[]),stat=k=>{const o=get('stat',{});o[k]=(o[k]||0)+1;set('stat',o)};
 function light(...ids){for(const li of $('team').children){const on=ids.includes(li.dataset.id);if(!on&&li.classList.contains('on'))li.classList.add('done');li.classList.toggle('on',on)}}
 const say=(t,sw)=>$('log').append(h('li',{class:sw?'sw':null,text:t}));
 async function copy(t){
@@ -234,7 +237,7 @@ function photo(x){
    const b=await r.blob();if(!/^image\/(jpeg|png|webp)$/.test(b.type))throw 0;
    if(src)URL.revokeObjectURL(src);src=URL.createObjectURL(b);
    box.replaceChildren(h('img',{src,alt:'Zdjęcie AI: '+x.d.slice(0,120)}),h('div',{class:'row'},h('button',{type:'button',class:'btn p',text:'Zapisz zdjęcie',on:{click:()=>save(b)}})));
-   msg.textContent='Zapisz je od razu, bo Historia przechowuje tylko prompt.';seed++;label='Inne zdjęcie';
+   msg.textContent='Zapisz je od razu, bo Historia przechowuje tylko prompt.';seed++;label='Inne zdjęcie';stat('f');
   }catch(e){msg.textContent='Zdjęcie nie powstało. Darmowy generator robi jedno na 45 sekund i bywa zajęty. Spróbuj ponownie albo otwórz inny generator.';label='Spróbuj ponownie'}
   busy=false;set('photoNext',Date.now()+pause*1000);tick();
  });
@@ -259,7 +262,7 @@ async function make(){
    catch(e){say('Kontrola pominięta, bo skończył się limit.',1)}
   }
   light();say('Gotowe.');
-  const x={d,k,tool,r:a.r,at:Date.now()};$('res').replaceChildren(result(x));set('hist',[x,...hist()].slice(0,30));
+  const x={d,k,tool,r:a.r,at:Date.now()};$('res').replaceChildren(result(x));set('hist',[x,...hist()].slice(0,30));stat('p');
   $('res').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'start'});
  }catch(e){light();say(e.message,1)}
  S.busy=false;$('go').disabled=false;$('go').textContent='Zrób prompt';
@@ -330,7 +333,7 @@ function drawKeys(){
   LIVE&&keys.mistral?h('div',{class:'m'},h('div',{},h('b',{text:'Mistral'}),h('small',{text:'Nie działa już za darmo'})),h('button',{type:'button',class:'btn','aria-label':'Usuń klucz Mistral',text:'Usuń',on:{click:()=>{delete keys.mistral;set('keys',keys);drawKeys()}}})):'',
   h('p',{class:'note',style:'margin-top:14px',text:LIVE?'Klucze są zapisane tylko w tej przeglądarce. Wysyłane są wyłącznie do dostawcy, do którego należą. Bez klucza opis trafia do darmowego Pollinations, więc nie wpisuj prywatnych danych.':'To pokaz. Nie wpisuj tu prawdziwych kluczy.'}));
 }
-function tab(t){S.tab=t;for(const x of['make','hist','keys']){$('v-'+x).hidden=x!==t;$('t-'+x).setAttribute('aria-selected',x===t)}if(t==='hist')drawHist();if(t==='keys')drawKeys()}
+function tab(t){S.tab=t;for(const x of['make','hist','keys','admin']){$('v-'+x).hidden=x!==t;$('t-'+x).setAttribute('aria-selected',x===t)}if(t==='hist')drawHist();if(t==='keys')drawKeys();if(t==='admin')drawAdmin()}
 function kind(k){S.kind=k;for(const b of $('kind').children)b.setAttribute('aria-pressed',b.dataset.k===k);$('toolBox').hidden=k==='tekst'||k==='auto';draft()}
 const draft=()=>set('draft',{d:$('desc').value,k:S.kind,t:$('tool').value,c:$('check').checked});
 
@@ -344,39 +347,76 @@ $('open').append(...[['Gemini','https://gemini.google.com/app'],['ChatGPT','http
 const o=get('draft',null);if(o){$('desc').value=o.d||'';$('tool').value=TOOLS[o.t]?o.t:'flux';$('check').checked=o.c!==false}
 kind(o&&KINDS[o.k]?o.k:'auto');
 for(const i of['desc','tool','check'])$(i).addEventListener('input',draft);
-for(const x of['make','hist','keys'])$('t-'+x).addEventListener('click',()=>tab(x));
+for(const x of['make','hist','keys','admin'])$('t-'+x).addEventListener('click',()=>tab(x));
 $('go').addEventListener('click',make);tab(waiting?'keys':'make');if(waiting)back();
-$('logBtn').hidden=false;drawLogin();
-$('logBtn').addEventListener('click',()=>{if(vault)return logout();tab('keys');$('login').scrollIntoView({block:'center'});$('newPass').focus({preventScroll:true})});
+$('logBtn').hidden=false;$('logBtn').textContent=vault?'Wyloguj':'Zaloguj';$('t-admin').hidden=!vault;
+$('logBtn').addEventListener('click',()=>{if(vault)return logout();localStorage.removeItem(PRE+'guest');location.reload()});
+
+/* ---------- panel admina: tylko po zalogowaniu, dotyczy danych na tym urządzeniu ---------- */
+function drawAdmin(){
+ if(!vault)return tab('make');
+ const st=get('stat',{}),dis=off(),lock=get('lock',5);
+ const num=(n,t)=>h('div',{},h('b',{text:String(n)}),t),btn=(text,click,cls='btn')=>h('button',{type:'button',class:cls,text,on:{click}});
+ const out=h('p',{class:'note',role:'status'});
+ const check=btn('Sprawdź klucze',async()=>{check.disabled=true;out.textContent='Sprawdzam…';const res=[];
+  for(const p in PROV){if(!keys[p]&&!demoKeys[p]){res.push(PROV[p].name+': brak klucza');continue}
+   if(!LIVE){res.push(PROV[p].name+': działa (pokaz)');continue}
+   const v=await valid(p,keys[p]);if(v===true)delete bad[p];else if(typeof v==='number'&&v!==400)bad[p]=1;
+   res.push(PROV[p].name+': '+(v===true?'działa':v===null?'nie da się teraz sprawdzić':'odrzucony, wymień go w zakładce Klucze'))}
+  set('bad',bad);drawAdmin();$('admKeys').textContent=res.join('. ')+'.'});
+ out.id='admKeys';
+ const msg=h('p',{class:'bad',role:'status'}),chg=h('button',{class:'btn p',text:'Zmień hasło'});
+ $('v-admin').replaceChildren(h('h2',{text:'Panel admina'}),h('p',{class:'note',text:'Dotyczy tylko tej aplikacji na tym urządzeniu.'}),
+  h('div',{class:'nums'},num(st.p||0,'promptów'),num(st.f||0,'zdjęć'),num(hist().length,'w historii')),
+  h('div',{class:'box'},h('h2',{text:'Modele i limity'}),h('p',{class:'note',text:'Wyłączony model nie bierze udziału w pracy. Liczby to zapytania z dzisiaj.'}),
+   ...MODELS.map(m=>{const u=usage(m),s=status(m);return h('label',{class:'m'},h('span',{},m.name,h('small',{text:u.n+(LIVE&&m.rpd?' z '+m.rpd:'')+', '+s.t})),
+    h('input',{type:'checkbox',checked:dis[m.id]?null:'',on:{change:e=>{const o=off();if(e.target.checked)delete o[m.id];else o[m.id]=1;
+     if(MODELS.every(x=>o[x.id])){e.target.checked=true;return toast('Zostaw włączony przynajmniej jeden model.')}set('off',o);drawAdmin()}}}))})),
+  h('div',{class:'box'},h('h2',{text:'Klucze'}),out,h('div',{class:'row'},check,btn('Dodaj lub usuń',()=>tab('keys')))),
+  h('div',{class:'box'},h('h2',{text:'Bezpieczeństwo'}),h('label',{for:'lock',text:'Wyloguj, gdy aplikacja jest w tle'}),
+   h('select',{id:'lock',on:{change:e=>{set('lock',+e.target.value);toast('Zapisane')}}},...[[1,'po 1 minucie'],[5,'po 5 minutach'],[30,'po 30 minutach'],[0,'tylko po zamknięciu']].map(([v,t])=>h('option',{value:v,selected:v===lock?'':null,text:t}))),
+   h('form',{style:'margin-top:16px',on:{submit:async e=>{e.preventDefault();msg.className='bad';const a=$('newPass').value,er=badPass(a,$('newPass2').value);if(er)return msg.textContent=er;
+    chg.disabled=true;chg.textContent='Sprawdzam…';let t='To nie jest obecne hasło.';
+    try{await chain;await openVault($('oldPass').value);t='Nie udało się zmienić hasła. Działa stare.';await rekey(a);drawAdmin();toast('Hasło zmienione')}catch(x){msg.textContent=t;chg.disabled=false;chg.textContent='Zmień hasło'}}}},
+    userIn(),h('label',{for:'oldPass',text:'Obecne hasło'}),passIn('oldPass','current-password'),...newPass(),msg,h('div',{class:'row'},chg))),
+  h('div',{class:'box'},h('h2',{text:'Przeniesienie danych'}),h('p',{class:'note',text:'Kopia zawiera klucze i historię, zaszyfrowane Twoim hasłem. Wklej ją na stronie startowej w drugiej przeglądarce albo w APK. Nikomu jej nie wysyłaj.'}),
+   h('div',{class:'row'},btn('Kopiuj kopię danych',async()=>{seal();await chain;toast(await copy(COPY+localStorage.getItem(VAULT))?'Kopia jest w schowku':'Nie udało się skopiować')}))),
+  h('div',{class:'box'},h('h2',{text:'Logowanie'}),h('p',{class:'note',text:'Po wyłączeniu klucze i historia zostają na urządzeniu, ale bez szyfrowania.'}),
+   h('div',{class:'row'},btn('Wyloguj',logout),twice('Wyłącz logowanie','Na pewno wyłączyć?',()=>{loginOff();localStorage.setItem(PRE+'guest','1');location.reload()}))));
 }
-/* ---------- ekran logowania ---------- */
+}
+/* ---------- strona startowa ---------- */
+const COPY='PROMPT6:';
 const passIn=(id,auto)=>h('input',{id,type:'password',autocomplete:auto,required:''}),userIn=()=>h('input',{type:'text',autocomplete:'username',value:'Prompt 6 na 1',readonly:'',hidden:''});
+const newPass=()=>[h('label',{for:'newPass',text:'Nowe hasło, co najmniej 8 znaków',style:'margin-top:10px'}),passIn('newPass','new-password'),h('label',{for:'newPass2',text:'Powtórz hasło',style:'margin-top:10px'}),passIn('newPass2','new-password')];
+const badPass=(a,b)=>a.length<8?'Hasło musi mieć co najmniej 8 znaków.':a!==b?'Hasła nie są takie same.':'';
 const twice=(label,ask,fn)=>h('button',{type:'button',class:'btn',text:label,on:{click:e=>{const b=e.currentTarget;if(b.dataset.s)return fn();b.dataset.s=1;b.textContent=ask}}});
-function drawLogin(){
- $('logBtn').textContent=vault?'Wyloguj':'Logowanie';
- if(vault)return $('login').replaceChildren(h('h2',{text:'Logowanie jest włączone'}),h('p',{class:'note',text:'Klucze i historia są zaszyfrowane Twoim hasłem. Aplikacja pyta o nie przy otwarciu i po 5 minutach w tle.'}),
-  h('div',{class:'row'},h('button',{type:'button',class:'btn',text:'Wyloguj',on:{click:logout}}),twice('Wyłącz logowanie','Na pewno wyłączyć?',()=>{loginOff();drawLogin();toast('Logowanie wyłączone')})));
- const msg=h('p',{class:'bad',role:'status'}),go=h('button',{class:'btn p',text:'Włącz logowanie'});
- $('login').replaceChildren(h('h2',{text:'Logowanie'}),h('p',{class:'note',text:'Ustaw hasło, a nikt poza Tobą nie otworzy Twoich kluczy i historii na tym urządzeniu. Hasła nie da się odzyskać.'}),
-  h('form',{on:{submit:async e=>{e.preventDefault();const a=$('newPass').value;
-   if(a.length<8)return msg.textContent='Hasło musi mieć co najmniej 8 znaków.';if(a!==$('newPass2').value)return msg.textContent='Hasła nie są takie same.';
-   go.disabled=true;go.textContent='Szyfruję…';try{await loginOn(a);toast('Logowanie włączone');drawLogin()}catch(x){go.disabled=false;go.textContent='Włącz logowanie';msg.textContent='Nie udało się włączyć logowania w tej przeglądarce.'}}}},
-   userIn(),h('label',{for:'newPass',text:'Nowe hasło, co najmniej 8 znaków'}),passIn('newPass','new-password'),h('label',{for:'newPass2',text:'Powtórz hasło',style:'margin-top:10px'}),passIn('newPass2','new-password'),msg,h('div',{class:'row'},go)));
-}
 function gate(){
- const msg=h('p',{class:'bad',role:'status'}),go=h('button',{class:'btn p',text:'Zaloguj'}),box=$('gate');
- for(const x of document.querySelectorAll('#team,nav,#v-make'))x.hidden=true;box.hidden=false;
- box.replaceChildren(h('h2',{text:'Zaloguj się'}),h('form',{on:{submit:async e=>{e.preventDefault();msg.textContent='';go.disabled=true;go.textContent='Sprawdzam…';
-   try{await unlock($('pass').value)}catch(x){go.disabled=false;go.textContent='Zaloguj';msg.textContent='To hasło nie pasuje. Spróbuj ponownie.';$('pass').select();return}
-   box.replaceChildren();box.hidden=true;for(const x of document.querySelectorAll('#team,nav'))x.hidden=false;app()}}},
-  userIn(),h('label',{for:'pass',text:'Hasło'}),passIn('pass','current-password'),msg,h('div',{class:'row'},go)),
-  h('p',{class:'note',text:'Bez hasła nie da się odczytać danych. Możesz tylko zacząć od nowa, wtedy klucze i historia z tego urządzenia znikną.'}),
-  twice('Nie pamiętam hasła','Na pewno usunąć klucze i historię?',()=>{localStorage.removeItem(VAULT);location.reload()}));
- $('pass').focus();
+ const has=!!localStorage.getItem(VAULT),box=$('gate'),msg=h('p',{class:'bad',role:'status'}),name=has?'Zaloguj':'Utwórz hasło i wejdź',go=h('button',{class:'btn p',text:name});
+ const enter=()=>{box.replaceChildren();box.hidden=true;for(const x of document.querySelectorAll('#team,nav,header'))x.hidden=false;app()};
+ for(const x of document.querySelectorAll('#team,nav,header,#v-make'))x.hidden=true;box.hidden=false;
+ const form=h('form',{class:'box',on:{submit:async e=>{e.preventDefault();msg.textContent='';
+   if(!has){const er=badPass($('newPass').value,$('newPass2').value);if(er)return msg.textContent=er}
+   go.disabled=true;go.textContent='Sprawdzam…';
+   try{if(has)await unlock($('pass').value);else await loginOn($('newPass').value)}
+   catch(x){go.disabled=false;go.textContent=name;msg.textContent=has?'To hasło nie pasuje. Spróbuj ponownie.':'Nie udało się włączyć logowania w tej przeglądarce.';return}
+   enter()}}},
+  h('h2',{text:has?'Zaloguj się':'Pierwsze logowanie'}),has?null:h('p',{class:'note',text:'Hasło szyfruje klucze i historię na tym urządzeniu i otwiera panel admina. Nie da się go odzyskać.'}),
+  userIn(),...(has?[h('label',{for:'pass',text:'Hasło'}),passIn('pass','current-password')]:newPass()),msg,h('div',{class:'row'},go));
+ const area=h('textarea',{id:'copyIn',placeholder:COPY+'…','aria-label':'Kopia danych'}),cmsg=h('p',{class:'bad',role:'status'});
+ const load=()=>{try{const o=JSON.parse(area.value.trim().replace(COPY,''));if(![o.salt,o.iv,o.ct].every(x=>typeof x==='string'&&x&&un64(x)))throw 0;
+   localStorage.setItem(VAULT,JSON.stringify({salt:o.salt,iv:o.iv,ct:o.ct}));for(const k of plain())localStorage.removeItem(k);location.reload()}catch(x){cmsg.textContent='To nie jest kopia danych z tej aplikacji.'}};
+ box.replaceChildren(h('div',{class:'hero'},h('div',{class:'dots','aria-hidden':'true'},...[1,2,3,4,5,6].map(()=>h('i'))),h('h1',{text:'Prompt 6 na 1'}),h('p',{text:'Z krótkiego opisu gotowy prompt i zdjęcie.'})),form,
+  ...(has?[h('p',{class:'note',text:'Bez hasła nie da się odczytać danych. Możesz tylko zacząć od nowa, wtedy klucze i historia z tego urządzenia znikną.'}),
+    twice('Nie pamiętam hasła','Na pewno usunąć klucze i historię?',()=>{localStorage.removeItem(VAULT);location.reload()})]
+   :[h('button',{type:'button',class:'btn',style:'width:100%',text:'Wejdź bez logowania',on:{click:()=>{localStorage.setItem(PRE+'guest','1');enter()}}}),
+    h('details',{class:'box'},h('summary',{text:'Mam kopię danych z innego urządzenia'}),h('p',{class:'note',style:'margin-top:10px',text:'Wklej kopię z panelu admina. Zastąpi to, co jest zapisane tutaj, a zalogujesz się hasłem z tamtego urządzenia.'}),area,cmsg,
+     h('div',{class:'row'},h('button',{type:'button',class:'btn',text:'Wklej',on:{click:async()=>{try{area.value=await readClip()}catch(x){cmsg.textContent='Przytrzymaj pole i wybierz „Wklej”.'}}}}),h('button',{type:'button',class:'btn p',text:'Wczytaj',on:{click:load}})))]));
+ if(has)$('pass').focus();
 }
-let hid=0;document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')hid=Date.now();else if(vault&&hid&&Date.now()-hid>3e5)logout()});
+let hid=0;document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')hid=Date.now();else if(vault&&hid){const m=get('lock',5);if(m&&Date.now()-hid>m*6e4)logout()}});
 addEventListener('storage',e=>{if(e.key===VAULT)location.reload()}); // druga karta zmieniła dane, więc nie nadpisujemy ich starymi
-localStorageOk()&&localStorage.getItem(VAULT)?gate():app();
+localStorageOk()&&(localStorage.getItem(VAULT)||!localStorage.getItem(PRE+'guest'))?gate():app();
 function localStorageOk(){try{localStorage.getItem('x');return true}catch(e){return false}}
 }
 
