@@ -8,7 +8,7 @@ const kiedy = t => {
 };
 window.Panel = function Panel(el, {esc, tost, adres}) {
   const wyslij = async (akcja, dane) => { try { return await Serwer(akcja, {...dane, admin}); } catch (e) { if (e.kod === 'admin') { admin = swieze = null; rysuj(); } tost(e.message); } };
-  const wiadomosc = o => `Cześć! Oto Frog Szperacz, aplikacja z muzyką i płytami:\n${adres}\n\nTwoje hasło: ${o.haslo}\nWpisujesz je tylko raz.`;
+  const wiadomosc = o => `Cześć! Oto Grajszafa, aplikacja z muzyką i płytami:\n${adres}\n\nTwoje hasło: ${o.haslo}\nWpisujesz je tylko raz.`;
   const odswiez = async () => { const w = await wyslij('lista'); if (w) osoby = w.osoby; if (admin) rysuj(); };
 
   if (window.top !== window.self) { el.textContent = 'Panel działa tylko na własnej stronie.'; return; }

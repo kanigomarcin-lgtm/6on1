@@ -1,5 +1,5 @@
 // Przy każdej nowej wersji zmień numer. Kasujemy tylko własne pamięci, bo 6 on 1 działa pod tym samym adresem.
-const PREFIKS = 'szperacz-', CACHE = PREFIKS + 'v2';
+const PREFIKS = 'szperacz-', CACHE = PREFIKS + 'v3';
 const PLIKI = ['offline.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'start.jpg', 'onest-latin.woff2', 'onest-latin-ext.woff2'];
 const ADRESY = PLIKI.map(p => new URL(p, self.registration.scope).href);
 

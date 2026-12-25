@@ -65,7 +65,7 @@ function rysujGatunki() {
 function wybierzSerwis(s) { serwis = s; zapisz(SERWIS, s); rysujGatunki(); }
 
 /* Podstrony są w adresie po znaku #, więc działa też przycisk wstecz w telefonie. */
-const STRONY = {start: 'Frog Szperacz', haslo: 'Hasło', admin: 'Admin', menu: 'Co chcesz?', sluchaj: 'Słuchaj', kup: 'Kup płytę', szukam: 'Szukam', gatunki: 'Gatunki'};
+const STRONY = {start: 'Grajszafa', haslo: 'Hasło', admin: 'Admin', menu: 'Co chcesz?', sluchaj: 'Słuchaj', kup: 'Kup płytę', szukam: 'Szukam', gatunki: 'Gatunki'};
 let strona = 'start', bilet = czytaj(BILET, null);
 const BEZ_HASLA = ['start', 'haslo', 'admin'];
 const idz = s => location.replace('#' + s);
