@@ -2,7 +2,7 @@
 <html lang="pl">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <title>Frog Szperacz</title>
@@ -74,6 +74,14 @@ fieldset [aria-pressed=true]{background:#fff;color:var(--ciemny);border-color:#f
 .cena{font-weight:800;white-space:nowrap;color:var(--zloto)}
 .kup{opacity:.8}.kup h3{text-decoration:line-through}
 #blad{background:#fff;color:var(--ciemny);border-radius:14px;padding:12px 14px;font-weight:700}
+.hform{margin-top:22px}.hform label{margin-top:0}
+.hform input{min-height:64px;border-radius:32px;padding:0 24px;font-size:18px}
+.duzy{width:100%;min-height:60px;border-radius:30px;font-size:18px;margin-top:14px}
+.zle{margin:10px 0 0;font-weight:700;color:var(--zloto)}.zle:empty{display:none}
+.pokaz{display:flex;align-items:center;gap:10px;min-height:44px;margin:8px 0 0 8px;font-weight:500}.pokaz input{width:22px;height:22px;min-height:0;margin:0;accent-color:var(--zloto)}
+.swieze{border-color:var(--zloto);background:#0a100cd9;scroll-margin-top:12px}.hasloN{font-size:clamp(24px,8vw,32px);font-weight:800;color:var(--zloto);white-space:nowrap;margin:6px 0 0}
+.stan{border-radius:14px;padding:3px 12px;font-size:14px;font-weight:700;background:#0000008c;border:1.5px solid var(--brzeg)}.stan.ok{background:#d9f5df;color:#0f3a1c;border-color:#d9f5df}
+button:disabled{opacity:.6}
 dialog{width:min(520px,100%);max-width:none;max-height:90vh;margin:auto auto 0;border:0;border-radius:28px 28px 0 0;padding:18px 16px 26px;background:#26362b;color:var(--ink);overflow-y:auto}
 dialog::backdrop{background:#000b}
 #tost{position:fixed;left:16px;right:16px;bottom:18px;z-index:5;max-width:488px;margin:0 auto;background:#fff;color:var(--ciemny);border-radius:18px;padding:6px 6px 6px 16px;font-weight:700;display:flex;align-items:center;gap:10px;min-height:56px}
@@ -90,12 +98,18 @@ dialog::backdrop{background:#000b}
 </header>
 <p id="blad" role="alert" hidden>Ta przeglądarka nie pozwala zapisać listy. Po zamknięciu strony lista zniknie.</p>
 <section data-w="start"><a id="obraz" href="#menu" aria-label="Wejdź do aplikacji Frog Szperacz"><img src="start.jpg" width="1000" height="1800" alt="Medytująca żaba w słuchawkach na złotym tle i napis Znajdź swoją muzykę"></a></section>
+<section data-w="haslo">
+  <form class="hform" id="hF"><label for="hH">Wpisz swoje hasło</label><input id="hH" type="password" autocomplete="current-password" autocapitalize="characters" spellcheck="false">
+  <label class="pokaz"><input type="checkbox" id="hP"> Pokaż hasło</label><p class="zle" id="hB" role="alert"></p><button class="gl duzy">Wejdź</button></form>
+  <p class="mute">Hasło wpisujesz tylko raz. Telefon je zapamięta.</p>
+</section>
+<section data-w="admin" id="panel"></section>
 <section data-w="menu"><nav class="stos">
   <a class="szk" href="#sluchaj"><span><b>Słuchaj</b><small>YouTube Music, Spotify, SoundCloud</small></span></a>
   <a class="szk" href="#kup"><span><b>Kup płytę</b><small>Winyl, CD lub kaseta</small></span></a>
   <a class="szk" href="#szukam"><span><b id="mSzukam">Szukam</b><small>Twoja lista płyt</small></span></a>
   <a class="szk" href="#gatunki"><span><b>Gatunki</b><small>Rock, jazz, disco i inne</small></span></a>
-</nav></section>
+</nav><p><button id="wyjdz">Wyloguj</button></p></section>
 <form id="pole" autocomplete="off">
   <label for="fraza">Zespół, utwór lub płyta</label>
   <input id="fraza" maxlength="160" placeholder="np. Perfect" enterkeyhint="search">
@@ -116,6 +130,8 @@ dialog::backdrop{background:#000b}
 </main>
 <dialog id="dlg" aria-labelledby="dlgT"></dialog>
 <div id="tost" role="status" hidden></div>
+<script src="serwer.js"></script>
+<script src="admin.js"></script>
 <script src="szperacz.js"></script>
 <script src="pwa.js"></script>
 </body>

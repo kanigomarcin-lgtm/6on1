@@ -27,7 +27,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const ik = d => `<svg class="ik" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const IK = {x: 'M6 6l12 12M18 6L6 18'};
-const PAMIEC = 'szperacz-auto-lista', SZKIC = 'szperacz-auto-szkic', SERWIS = 'szperacz-auto-serwis';
+const PAMIEC = 'szperacz-auto-lista', SZKIC = 'szperacz-auto-szkic', SERWIS = 'szperacz-auto-serwis', BILET = 'szperacz-bilet';
 const czytaj = (k, zero) => { try { return JSON.parse(localStorage.getItem(k)) ?? zero; } catch { return zero; } };
 const zapisz = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); $('blad').hidden = true; } catch { $('blad').hidden = false; } };
 
@@ -65,17 +65,29 @@ function rysujGatunki() {
 function wybierzSerwis(s) { serwis = s; zapisz(SERWIS, s); rysujGatunki(); }
 
 /* Podstrony są w adresie po znaku #, więc działa też przycisk wstecz w telefonie. */
-const STRONY = {start: 'Frog Szperacz', menu: 'Co chcesz?', sluchaj: 'Słuchaj', kup: 'Kup płytę', szukam: 'Szukam', gatunki: 'Gatunki'};
-let strona = 'start';
+const STRONY = {start: 'Frog Szperacz', haslo: 'Hasło', admin: 'Admin', menu: 'Co chcesz?', sluchaj: 'Słuchaj', kup: 'Kup płytę', szukam: 'Szukam', gatunki: 'Gatunki'};
+let strona = 'start', bilet = czytaj(BILET, null);
+const BEZ_HASLA = ['start', 'haslo', 'admin'];
+const idz = s => location.replace('#' + s);
+/* Zapamiętany bilet wpuszcza od razu, a serwer sprawdza go w tle, najwyżej raz na 5 minut. */
+let sprawdzono = 0;
+async function sprawdzBilet() {
+  if (!bilet || Date.now() - sprawdzono < 300000) return;
+  sprawdzono = Date.now();
+  try { await Serwer('sprawdz', {bilet}); } catch (e) { if (e.kod === 'bilet') { bilet = null; zapisz(BILET, null); if (!BEZ_HASLA.includes(strona)) { idz('haslo'); tost(e.message); } } }
+}
 function pokazStrone() {
   const h = location.hash.slice(1); strona = Object.hasOwn(STRONY, h) ? h : 'start';
+  if (!bilet && !BEZ_HASLA.includes(strona)) return idz('haslo');
+  if (bilet && strona === 'haslo') return idz('menu');
   if ($('dlg').open) $('dlg').close();
   document.querySelectorAll('[data-w]').forEach(s => { s.hidden = s.dataset.w !== strona; });
   $('pole').hidden = strona !== 'sluchaj' && strona !== 'kup';
-  $('wstecz').href = strona === 'menu' ? '#start' : '#menu';
+  $('wstecz').href = strona === 'menu' || BEZ_HASLA.includes(strona) ? '#start' : '#menu';
   $('tytulS').textContent = STRONY[strona];
   document.body.classList.toggle('start', strona === 'start');
   scrollTo(0, 0);
+  sprawdzBilet();
 }
 
 function rysujListe() {
@@ -156,6 +168,17 @@ function start(stan) {
     if (b.dataset.a === 'kup') { zmienListe(lista.map(x => x === p ? {...p, kupione: !p.kupione} : x)); tost(p.kupione ? 'Wróciła na listę „Szukam”.' : 'Odhaczone jako kupione.'); }
   };
   rysujSzukanie(); rysujListe(); rysujGatunki();
+  $('hP').onchange = e => { $('hH').type = e.target.checked ? 'text' : 'password'; };
+  $('hF').onsubmit = e => {
+    e.preventDefault(); $('hB').textContent = '';
+    czekaj(e.target.querySelector('button'), async () => {
+      try { bilet = (await Serwer('wejdz', {haslo: $('hH').value})).bilet; sprawdzono = Date.now(); zapisz(BILET, bilet); $('hH').value = ''; idz('menu'); }
+      catch (x) { $('hB').textContent = x.message; $('hH').select(); }
+    });
+  };
+  $('wyjdz').onclick = async () => { const b = bilet; bilet = null; zapisz(BILET, null); idz('haslo'); try { await Serwer('wyjdz', {bilet: b}); } catch { /* ten telefon i tak zapomniał bilet */ } };
+  addEventListener('visibilitychange', () => { if (!document.hidden) sprawdzBilet(); });
+  Panel($('panel'), {esc, tost, adres: 'https://kanigomarcin-lgtm.github.io/6on1/szperacz/'});
   addEventListener('hashchange', pokazStrone); pokazStrone();
   if (stan.arkusz) edytuj(stan.arkusz.p, stan.arkusz.szkic);
 }
