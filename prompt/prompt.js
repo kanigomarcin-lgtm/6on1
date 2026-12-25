@@ -27,6 +27,8 @@ async function loginOn(pass){
 }
 function loginOff(){const m=vault.mem;vault=null;for(const k in m)localStorage.setItem(PRE+k,m[k]);localStorage.removeItem(VAULT)}
 const logout=()=>chain.then(()=>location.reload());
+const APKA=window.Apka; // jest tylko w pliku APK: czyta schowek i zapisuje zdjęcia
+const readClip=()=>APKA?Promise.resolve(APKA.schowek()):navigator.clipboard.readText();
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 let tt;const toast=t=>{$('toast').textContent=t;$('toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('toast').classList.remove('on'),2600)};
 function app(){
@@ -214,20 +216,27 @@ function photoUrl(r,seed){ // dostawca oddaje najwyżej powierzchnię 768 na 768
 }
 function photo(x){
  const box=h('div',{class:'photo'}),msg=h('p',{class:'note',role:'status'}),go=h('button',{type:'button',class:'btn',text:'Zrób zdjęcie'});
- let label='Zrób zdjęcie',seed=Math.floor(Math.random()*1e6),busy=false;
- const left=()=>Math.ceil(GAP-(Date.now()-get('photoAt',0))/1000);
- const tick=()=>{if(busy)return;const n=left(),w=n>0&&n<=GAP;go.disabled=w;go.textContent=w?label+' ('+n+' s)':label;if(w)setTimeout(()=>{if(go.isConnected)tick()},1000)};
- go.addEventListener('click',()=>{
+ let label='Zrób zdjęcie',seed=Math.floor(Math.random()*1e6),busy=false,src='';
+ const left=()=>Math.ceil((get('photoNext',0)-Date.now())/1000);
+ const tick=()=>{if(busy)return;const n=left(),w=n>0&&n<3600;go.disabled=w;go.textContent=w?label+' ('+n+' s)':label;if(w)setTimeout(()=>{if(go.isConnected)tick()},1000)};
+ const save=async b=>{const name='prompt-6na1-'+Date.now()+(b.type==='image/png'?'.png':'.jpg');
+  if(APKA)return toast(APKA.zapisz(b64(await b.arrayBuffer()),name,b.type)?'Zapisane w Galerii, album Prompt 6 na 1':'Nie udało się zapisać zdjęcia');
+  const a=h('a',{href:src,download:name});document.body.append(a);a.click();a.remove()};
+ go.addEventListener('click',async()=>{
   if(!LIVE){msg.textContent='W pokazie zdjęcia nie powstają. Działa to na stronie aplikacji.';return}
   if(!navigator.onLine)return toast('Brak połączenia z internetem.');
-  if(left()>0&&left()<=GAP)return tick(); // inny prompt mógł przed chwilą zużyć limit
+  if(left()>0)return tick(); // inny prompt mógł przed chwilą zużyć limit
   busy=true;go.disabled=true;go.textContent='Robię zdjęcie…';msg.textContent='To może potrwać do minuty.';box.replaceChildren();
-  const url=photoUrl(x.r,seed),im=h('img',{alt:'Zdjęcie AI: '+x.d.slice(0,120),referrerpolicy:'no-referrer'});
-  const end=ok=>{if(!busy)return;busy=false;clearTimeout(t);im.onload=im.onerror=null;set('photoAt',Date.now());
-   if(ok){box.replaceChildren(im,h('div',{class:'row'},h('a',{class:'btn',href:url,target:'_blank',rel:'noopener noreferrer',text:'Otwórz zdjęcie'})));msg.textContent='Zapisz je od razu: przytrzymaj palcem zdjęcie i wybierz pobieranie. Historia przechowuje tylko prompt.';seed++;label='Inne zdjęcie'}
-   else{im.removeAttribute('src');msg.textContent='Zdjęcie nie powstało. Darmowy generator robi jedno na 45 sekund i bywa zajęty. Spróbuj ponownie albo otwórz inny generator.';label='Spróbuj ponownie'}
-   tick()};
-  const t=setTimeout(()=>end(false),12e4);im.onload=()=>end(true);im.onerror=()=>end(false);im.src=url;
+  let pause=GAP;
+  try{
+   const r=await fetch(photoUrl(x.r,seed),{signal:AbortSignal.timeout(12e4),referrerPolicy:'no-referrer'});
+   if(!r.ok){pause=Math.min(3600,Number(r.headers.get('retry-after'))||GAP);throw 0}
+   const b=await r.blob();if(!/^image\/(jpeg|png|webp)$/.test(b.type))throw 0;
+   if(src)URL.revokeObjectURL(src);src=URL.createObjectURL(b);
+   box.replaceChildren(h('img',{src,alt:'Zdjęcie AI: '+x.d.slice(0,120)}),h('div',{class:'row'},h('button',{type:'button',class:'btn p',text:'Zapisz zdjęcie',on:{click:()=>save(b)}})));
+   msg.textContent='Zapisz je od razu, bo Historia przechowuje tylko prompt.';seed++;label='Inne zdjęcie';
+  }catch(e){msg.textContent='Zdjęcie nie powstało. Darmowy generator robi jedno na 45 sekund i bywa zajęty. Spróbuj ponownie albo otwórz inny generator.';label='Spróbuj ponownie'}
+  busy=false;set('photoNext',Date.now()+pause*1000);tick();
  });
  setTimeout(tick);
  return h('div',{class:'photoBox'},h('div',{class:'row'},go,h('a',{class:'btn',href:'https://gemini.google.com/app',target:'_blank',rel:'noopener noreferrer',text:'Kopiuj i otwórz inny generator',on:{click:()=>{copy('Wygeneruj obraz w proporcjach '+x.r.proporcje+' według tego opisu:\n\n'+x.r.prompt_en).then(ok=>toast(ok?'Skopiowane. Wklej i wyślij.':'Nie udało się skopiować. Użyj „Kopiuj prompt”.'))}}})),
@@ -289,7 +298,7 @@ async function addKeys(text,quiet,as){
 // Po powrocie ze strony dostawcy aplikacja sama zagląda do schowka, jeśli przeglądarka na to pozwoli.
 // Sam z siebie przyjmuje tylko tekst, który wygląda na klucz. Innej zawartości schowka nigdzie nie wysyła.
 async function clip(quiet){
- let t;try{t=await navigator.clipboard.readText();clipState='granted'}catch(e){if(!quiet){tell('Przeglądarka nie dała dostępu do schowka. Przytrzymaj pole niżej i wybierz „Wklej”, a klucz zapisze się sam.');$('keyIn')?.focus()}return}
+ let t;try{t=await readClip();clipState='granted'}catch(e){if(!quiet){tell('Przeglądarka nie dała dostępu do schowka. Przytrzymaj pole niżej i wybierz „Wklej”, a klucz zapisze się sam.');$('keyIn')?.focus()}return}
  if(quiet&&t===lastTry)return;lastTry=t;
  if(quiet&&!Object.keys(detect(t)).length){if(t.trim())tell('W schowku nie ma jeszcze rozpoznanego klucza. Skopiuj go i wróć albo dotknij „Wklej klucz”.');return}
  await addKeys(t,quiet,quiet?'':nextKey());
@@ -299,11 +308,12 @@ addEventListener('focus',back);document.addEventListener('visibilitychange',back
 // Gdy przeglądarka wymaga dotknięcia, wystarczy dotknąć ekranu w dowolnym miejscu.
 document.addEventListener('click',e=>{if(LIVE&&waiting&&!e.target.closest('a,button,input,textarea,select,label'))clip(true)});
 async function autoOn(){
- try{await navigator.clipboard.readText();clipState='granted';note={t:'Automatyczne wklejanie jest włączone.',ok:true}}
+ try{await readClip();clipState='granted';note={t:'Automatyczne wklejanie jest włączone.',ok:true}}
  catch(e){note={t:'Chrome nie pozwala czytać schowka. Dotknij ikony obok adresu strony, wejdź w Uprawnienia i zezwól na Schowek.',ok:false}}
  drawKeys();
 }
-if(LIVE)navigator.permissions?.query({name:'clipboard-read'}).then(p=>{clipState=p.state;p.onchange=()=>{clipState=p.state;if(p.state==='granted')note={t:'Automatyczne wklejanie jest włączone.',ok:true};if(S.tab==='keys')drawKeys()};if(S.tab==='keys')drawKeys()}).catch(()=>{});
+if(APKA)clipState='granted';
+else if(LIVE)navigator.permissions?.query({name:'clipboard-read'}).then(p=>{clipState=p.state;p.onchange=()=>{clipState=p.state;if(p.state==='granted')note={t:'Automatyczne wklejanie jest włączone.',ok:true};if(S.tab==='keys')drawKeys()};if(S.tab==='keys')drawKeys()}).catch(()=>{});
 const nextKey=()=>pickP&&!has(pickP)?pickP:Object.keys(PROV).find(p=>!has(p));let pickP='';
 function drawKeys(){
  const all=Object.keys(PROV),n=all.filter(has).length,next=nextKey(),box=$('keysBox');
